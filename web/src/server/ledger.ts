@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, lte, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, lte, ne, sql, type SQL } from "drizzle-orm";
 import { withDb } from "../db";
 import { chatHistories, chatRequests } from "../db/schema";
 import type { BudgetState } from "../shared/api-contract";
@@ -23,26 +23,44 @@ async function acquireLock(tx: Transaction) {
   if (!rows[0]?.acquired) throw new Error("ledger lock unavailable");
 }
 
+export function japanYearMonth(instant: SQL) {
+  return sql<string>`to_char(${instant} at time zone 'Asia/Tokyo', 'YYYY-MM')`;
+}
+
 async function clock(tx: Database | Transaction): Promise<Clock> {
   const { rows } = await tx.execute<Clock>(sql`
     select stamp::text as instant,
-      to_char(stamp at time zone 'Asia/Tokyo', 'YYYY-MM') as "yearMonth"
+      ${japanYearMonth(sql`stamp`)} as "yearMonth"
     from (select clock_timestamp() as stamp) as ledger_clock
   `);
   if (!rows[0]) throw new Error("ledger clock unavailable");
   return rows[0];
 }
 
-async function balance(db: Database | Transaction, yearMonth: string) {
+async function balance(db: Database | Transaction, { yearMonth, instant }: Clock) {
   const [row] = await db.select({
     blocked: sql<boolean>`coalesce(bool_or(${chatRequests.processingStatus} = 'budget_rejected'), false)`,
     used: sql<string>`coalesce(sum(case
       when ${chatRequests.billingStatus} = 'confirmed' then ${chatRequests.actualAmount}
       when ${chatRequests.billingStatus} in ('reserved', 'estimated') then ${chatRequests.reservedAmount}
       else 0 end), 0)::text`,
+    reversible: sql<string>`coalesce(sum(case
+      when ${chatRequests.billingStatus} = 'reserved' and ${chatRequests.processingStatus} = 'processing'
+        and ${chatRequests.expiresAt} > ${instant}::timestamptz then ${chatRequests.reservedAmount}
+      else 0 end), 0)::text`,
   }).from(chatRequests).where(eq(chatRequests.yearMonth, yearMonth));
   if (!row) throw new Error("ledger unavailable");
-  return { blocked: row.blocked, used: nanos(row.used) };
+  return { blocked: row.blocked, used: nanos(row.used), reversible: nanos(row.reversible) };
+}
+
+export function classifyBudget(
+  yearMonth: string, monthly: bigint, reservation: bigint,
+  { blocked, used, reversible }: { blocked: boolean; used: bigint; reversible: bigint },
+): BudgetState {
+  const remaining = monthly - used;
+  if (blocked || remaining + reversible < reservation) return { yearMonth, stopped: true };
+  if (remaining < reservation) return { yearMonth, stopped: false, temporarilyUnavailable: true };
+  return { yearMonth, stopped: false };
 }
 
 async function stopMonth(tx: Transaction, current: Clock, yearMonth: string) {
@@ -73,7 +91,7 @@ export async function reserve(requestId: string): Promise<Admission> {
       .where(and(eq(chatRequests.processingStatus, "processing"), gt(chatRequests.expiresAt, expires))).limit(1);
     if (active) return { kind: "busy" };
     const { yearMonth } = current;
-    const { blocked, used } = await balance(tx, yearMonth);
+    const { blocked, used } = await balance(tx, current);
     if (blocked || monthly - used < reservation) {
       if (!blocked) await stopMonth(tx, current, yearMonth);
       return { kind: "blocked", budget: { yearMonth, stopped: true } };
@@ -88,11 +106,10 @@ export async function reserve(requestId: string): Promise<Admission> {
 }
 
 export async function budgetState(): Promise<BudgetState> {
-  budgetConfig();
+  const { monthly, reservation } = budgetConfig();
   return withDb(async (db) => {
-    const { yearMonth } = await clock(db);
-    const { blocked } = await balance(db, yearMonth);
-    return { yearMonth, stopped: blocked };
+    const current = await clock(db);
+    return classifyBudget(current.yearMonth, monthly, reservation, await balance(db, current));
   });
 }
 
@@ -108,6 +125,7 @@ export async function settle(
 ): Promise<Settlement> {
   let leaseConfirmed = false;
   try {
+    const { monthly, reservation } = budgetConfig();
     const result = await withDb((db) => db.transaction(async (tx) => {
       await acquireLock(tx);
       const current = await clock(tx);
@@ -135,10 +153,8 @@ export async function settle(
       if (overReservation) {
         await stopMonth(tx, current, owned.yearMonth);
       }
-      const { blocked } = await balance(tx, current.yearMonth);
-      return {
-        kind: "complete", budget: { yearMonth: current.yearMonth, stopped: blocked }, overReservation,
-      } as const;
+      const budget = classifyBudget(current.yearMonth, monthly, reservation, await balance(tx, current));
+      return { kind: "complete", budget, overReservation } as const;
     }));
     if (result.kind === "complete" && result.overReservation) audit("usage_over_reservation", requestId);
     return result;

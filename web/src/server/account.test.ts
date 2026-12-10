@@ -5,16 +5,16 @@ import { authenticateFamily, expiryFor, hasActiveRole } from "./account";
 
 const child = "child-example-only";
 const parent = "parent-example-only";
-function hash(password: string, seed: number) {
+function hash(password: string, seed: number, separator = ":") {
   const salt = Buffer.alloc(16, seed);
-  return `scrypt$${salt.toString("hex")}$${scryptSync(password, salt, 64).toString("hex")}`;
+  return ["scrypt", salt.toString("hex"), scryptSync(password, salt, 64).toString("hex")].join(separator);
 }
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
 test("credentials are bound to a role and production requires the distributed rule", async () => {
   vi.stubEnv("CHILD_PASSWORD_HASH", hash(child, 1));
-  vi.stubEnv("PARENT_PASSWORD_HASH", hash(parent, 2));
+  vi.stubEnv("PARENT_PASSWORD_HASH", hash(parent, 2, "$"));
   vi.stubEnv("NODE_ENV", "production");
   await expect(authenticateFamily({ role: "child", password: child })).resolves.toBeNull();
   vi.stubEnv("AUTH_RATE_LIMIT_CONFIGURED", "true");

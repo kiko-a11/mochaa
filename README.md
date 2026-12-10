@@ -23,12 +23,25 @@ npm --prefix web run test:e2e
 
 ```sh
 npm --prefix web run db:generate
-npm --prefix web run db:migrate -- <生成済みSQLファイル名>
+npm --prefix web run db:migrate
 ```
 
-生成にDB接続は不要。適用は `DATABASE_URL`（プロセス環境変数または `web/.env.local`）で指定した開発用DBに対し、出力されたSQLを番号順に1本ずつ実行する。適用済みファイルは運用側で記録する。適用コマンドは1ファイルを単一トランザクションで実行し、製品側にマイグレーション管理テーブルを追加しない。本番への適用はデプロイ工程で別途判断する。
+生成にDB接続は不要。適用には検証済みの専用開発用Neonを使う。Drizzle Kitが適用履歴を `mochaa_migrations.__drizzle_migrations` に記録する。接続先の確認、環境変数、再実行と旧スキーマの扱いは [マイグレーション手順](web/scripts/migrations.md) を参照する。
 
 サーバー側はNode.jsランタイムの `withDb` を使う。Neon WebSocket接続は処理単位で開閉し、対話的トランザクションには同じ接続を使う。[DrizzleのNeon接続ガイド](https://orm.drizzle.team/docs/connect-neon)
+
+通常のブラウザーテストはローカルのAuth.jsで認証し、会話などのAPIをモックする。開発用Neonを使う場合は、確認済みの専用DBにマイグレーションを適用し、業務テーブルが空であることを確認する。DB結合テストとブラウザー結合テストは同じDBに対して順番に実行する。
+
+```powershell
+$env:RUN_NEON_INTEGRATION = '1'
+npm --prefix web test -- src/server/ledger.neon.test.ts
+Remove-Item Env:RUN_NEON_INTEGRATION
+$env:RUN_BROWSER_NEON_E2E = '1'
+npm --prefix web run test:e2e
+Remove-Item Env:RUN_BROWSER_NEON_E2E
+```
+
+ブラウザー結合でもClaudeはサーバーのモックを使う。
 
 ## CLI版PoC
 

@@ -3,7 +3,7 @@ import type { Role } from "../shared/api-contract";
 
 export const childSessionSeconds = 60 * 60 * 24 * 30;
 const parentSessionSeconds = 60 * 60;
-const credentialFormat = /^scrypt\$([0-9a-f]{32,128})\$([0-9a-f]{128})$/;
+const credentialFormat = /^scrypt([:$])((?:[0-9a-f]{2}){16,64})\1([0-9a-f]{128})$/;
 const dummySalt = Buffer.alloc(16);
 const dummyHash = Buffer.alloc(64);
 
@@ -21,8 +21,8 @@ export function hasActiveRole(role: unknown, expiry: unknown, now = Date.now()):
 
 async function matches(password: string, encoded: string | undefined) {
   const configured = encoded?.match(credentialFormat);
-  const salt = configured ? Buffer.from(configured[1], "hex") : dummySalt;
-  const hash = configured ? Buffer.from(configured[2], "hex") : dummyHash;
+  const salt = configured ? Buffer.from(configured[2], "hex") : dummySalt;
+  const hash = configured ? Buffer.from(configured[3], "hex") : dummyHash;
   const derived = await new Promise<Buffer>((resolve, reject) => {
     scrypt(password, salt, 64, (error, key) => {
       if (error) reject(error);

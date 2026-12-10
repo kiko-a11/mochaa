@@ -1,44 +1,52 @@
-import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { Pool } from "@neondatabase/serverless";
 import { config } from "dotenv";
+import { verifiedDevelopmentDatabase } from "./dev-database.mjs";
 
 async function migrate() {
-  const [file, ...extra] = process.argv.slice(2);
-  if (!file || !/^\d{4}_[a-z0-9_]+\.sql$/.test(file) || extra.length > 0) {
-    throw new Error("Pass one generated migration filename");
-  }
-
-  const migration = await readFile(new URL(`../drizzle/${file}`, import.meta.url), "utf8");
+  if (process.argv.length !== 2) throw new Error("unexpected migration arguments");
   config({ path: ".env.local", quiet: true });
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
-    throw new Error("DATABASE_URL is required");
-  }
-
+  const connectionString = verifiedDevelopmentDatabase();
   const pool = new Pool({ connectionString });
+
   try {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      for (const statement of migration.split("--> statement-breakpoint")) {
-        if (statement.trim()) await client.query(statement);
-      }
-      await client.query("COMMIT");
-    } catch (error) {
-      // Release of a failed transaction must discard this connection.
-      client.release(true);
-      throw error;
+    const { rows: [state] } = await pool.query(`
+      select current_database() as name,
+        to_regclass('public.chat_histories') is not null as histories,
+        to_regclass('public.chat_requests') is not null as requests,
+        to_regclass('mochaa_migrations.__drizzle_migrations') is not null as metadata
+    `);
+    if (!state || state.name !== process.env.DEV_DATABASE_EXPECTED_NAME) {
+      throw new Error("unexpected development database");
     }
-    client.release();
+    let tracked = false;
+    if (state.metadata) {
+      const { rows: [result] } = await pool.query(`
+        select exists(select 1 from mochaa_migrations.__drizzle_migrations) as applied
+      `);
+      tracked = result?.applied === true;
+    }
+    if (state.histories !== state.requests || state.histories !== tracked) {
+      throw new Error("legacy or incomplete schema");
+    }
   } finally {
     await pool.end();
   }
+
+  const kit = fileURLToPath(new URL("../node_modules/drizzle-kit/bin.cjs", import.meta.url));
+  const result = spawnSync(process.execPath, [kit, "migrate"], {
+    windowsHide: true,
+    env: { ...process.env, MOCHAA_DRIZZLE_MIGRATE: "1" },
+    stdio: "ignore",
+  });
+  if (result.error || result.status !== 0) throw new Error("native migration failed");
 }
 
 try {
   await migrate();
-  console.log("Migration applied.");
+  console.log("Development migration check and apply completed.");
 } catch {
-  console.error("Migration failed. Check the filename, database configuration, and target schema.");
+  console.error("Migration refused or failed. Verify the development target and check for a legacy schema using the migration runbook.");
   process.exitCode = 1;
 }

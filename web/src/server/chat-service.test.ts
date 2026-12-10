@@ -111,3 +111,23 @@ test("retains only 20 memories and rejects excess or unauthorized deletions atom
   expect(validateUpdates([{ op: "delete", id: 1 }], previous, "「りんご0が好き」という記憶を忘れてね")
     ?.updates).toEqual([{ op: "delete", id: 1 }]);
 });
+
+test("an upstream timeout returns 504 and preserves unknown charges for ledger estimation", async () => {
+  const deps = harness();
+  deps.model.mockResolvedValue({ kind: "timeout", actual: null });
+  const result = await performChat(requestId, input, deps);
+  expect(result).toMatchObject({ status: 504, body: { requestId, code: "UPSTREAM_TIMEOUT" } });
+  expect(deps.settle).toHaveBeenCalledWith(requestId, null, expect.objectContaining({
+    requestId, status: "failed", assistantReply: null,
+  }));
+});
+
+test("ledger failure fails closed before any model call", async () => {
+  const deps = harness();
+  deps.reserve.mockRejectedValue(new Error("ledger unavailable"));
+  expect(await performChat(requestId, input, deps)).toEqual({
+    status: 503, body: { requestId, code: "BUDGET_UNAVAILABLE" },
+  });
+  expect(deps.model).not.toHaveBeenCalled();
+  expect(deps.settle).not.toHaveBeenCalled();
+});

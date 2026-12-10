@@ -1,33 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { Role } from "../src/shared/api-contract";
+import { browserPasswords, loginAs, submitLogin } from "./credentials";
 
 const budget = { yearMonth: "2026-12", stopped: false };
 
-async function mockSession(page: Page, initialRole: Role | null, expiration?: () => string) {
-  let role = initialRole;
-  await page.route("**/api/auth/session", (route) => route.fulfill({
-    json: role ? { user: { role }, expires: expiration?.() ?? "2099-01-01T00:00:00.000Z" } : null,
-  }));
-  await page.route("**/api/auth/providers", (route) => route.fulfill({
-    json: { credentials: { id: "credentials", type: "credentials" } },
-  }));
-  await page.route("**/api/auth/csrf", (route) => route.fulfill({ json: { csrfToken: "mock" } }));
-  await page.route(/\/api\/auth\/callback\/credentials(?:\?.*)?$/, async (route) => {
-    const input = new URLSearchParams(route.request().postData() ?? "");
-    role = input.get("password") === "sample" ? "parent" : null;
-    await route.fulfill({ json: { url: new URL(role ? "/" : "/login?error=CredentialsSignin", route.request().url()).href } });
-  });
-}
-
-async function mockRoom(page: Page, stopped = false, expiration?: () => string) {
+async function mockRoom(page: Page, stopped = false) {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockSession(page, "child", expiration);
   await page.route("**/api/chat/history", (route) => route.fulfill({ json: [] }));
   await page.route("**/api/budget", (route) => route.fulfill({ json: { ...budget, stopped } }));
+  await loginAs(page, "child");
 }
 
 test("routes according to the session role confirmed after login", async ({ page }) => {
-  await mockSession(page, null);
   await page.route("**/api/parent/history", (route) => route.fulfill({
     json: [{
       date: "2026-12-10",
@@ -35,20 +18,36 @@ test("routes according to the session role confirmed after login", async ({ page
         userMessage: null, assistantReply: null, rejectionReason: "phone" }],
     }],
   }));
-  await page.goto("/");
+  const denied = await page.request.get("/api/parent/history");
+  expect(denied.status()).toBe(401);
+  await page.goto("/room");
   await expect(page).toHaveURL(/\/login$/);
-  await page.getByRole("radio", { name: "子ども" }).check();
-  await page.getByLabel("パスワード").fill("sample");
-  await page.getByRole("button", { name: "ログイン", exact: true }).click();
+  await submitLogin(page, "child", browserPasswords.parent);
+  await expect(page.getByText(/ログインできませんでした/)).toBeVisible();
+  await submitLogin(page, "parent");
   await expect(page).toHaveURL(/\/parent\/history$/);
   await expect(page.getByRole("heading", { name: "会話履歴" })).toBeVisible();
   await expect(page.getByText("安全上の理由で拒否されました")).toBeVisible();
+  expect((await page.request.get("/api/budget")).status()).toBe(403);
+  await page.goto("/room");
+  await expect(page).toHaveURL(/\/parent\/history$/);
+  await page.getByRole("button", { name: "ログアウト" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  expect((await page.request.get("/api/parent/history")).status()).toBe(401);
 });
 
 test("touch remains available when the budget stops chat", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
   await mockRoom(page, true);
-  await page.goto("/room");
   await expect(page.getByText(/2027年1月1日から/)).toBeVisible();
+  const creatures = page.getByRole("button", { name: /をなでる/ });
+  await expect(creatures).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => 0.9; });
+  await page.clock.runFor(4900);
+  await expect(creatures).toHaveCount(2);
+  await page.clock.runFor(5200);
+  await expect(creatures).toHaveCount(1);
   await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveCount(0);
   await page.getByRole("button", { name: /もちゃー 1 をなでる/ }).click();
   await expect(page.locator(".creature-speech")).toBeVisible();
@@ -91,9 +90,12 @@ test("preserves the next draft, blocks IME-time submits and discards a safety re
 });
 
 test("hides the room when a session expires while the tab stays open", async ({ page }) => {
+  await mockRoom(page);
   let expiresAt = "";
-  await mockRoom(page, false, () => expiresAt ||= new Date(Date.now() + 2500).toISOString());
-  await page.goto("/room");
+  await page.route("**/api/auth/session", (route) => route.fulfill({
+    json: { user: { role: "child" }, expires: expiresAt ||= new Date(Date.now() + 2500).toISOString() },
+  }));
+  await page.reload();
   await expect(page.getByRole("heading", { name: "もちゃーのお部屋" })).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("heading", { name: "もちゃーのお部屋" })).toHaveCount(0);
