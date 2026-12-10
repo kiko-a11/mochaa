@@ -1,0 +1,15 @@
+node_modules/
+.env*
+!.env.example
+.next/
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+playwright-report/
+.vercel/
+
+memory.json
+memory.json.tmp
+memory-diff.json
+memory-diff.json.*.tmp
+/poc/results/

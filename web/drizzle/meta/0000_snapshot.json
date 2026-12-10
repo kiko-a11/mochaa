@@ -1,0 +1,191 @@
+{
+  "id": "649c5cc1-8ea2-47e8-8a95-e581cf8d8ac0",
+  "prevId": "00000000-0000-0000-0000-000000000000",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.chat_histories": {
+      "name": "chat_histories",
+      "schema": "",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "chat_history_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_message": {
+          "name": "user_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "assistant_reply": {
+          "name": "assistant_reply",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rejection_reason": {
+          "name": "rejection_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chat_histories_payload": {
+          "name": "chat_histories_payload",
+          "value": "\n    (\"chat_histories\".\"status\" = 'success' AND \"chat_histories\".\"user_message\" IS NOT NULL\n      AND \"chat_histories\".\"assistant_reply\" IS NOT NULL AND \"chat_histories\".\"rejection_reason\" IS NULL)\n    OR (\"chat_histories\".\"status\" = 'failed' AND \"chat_histories\".\"user_message\" IS NOT NULL\n      AND \"chat_histories\".\"assistant_reply\" IS NULL AND \"chat_histories\".\"rejection_reason\" IS NULL)\n    OR (\"chat_histories\".\"status\" = 'safety_rejected' AND \"chat_histories\".\"rejection_reason\" IS NOT NULL\n      AND (\"chat_histories\".\"user_message\" IS NULL OR \"chat_histories\".\"assistant_reply\" IS NULL))\n  "
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.chat_requests": {
+      "name": "chat_requests",
+      "schema": "",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "year_month": {
+          "name": "year_month",
+          "type": "varchar(7)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "processing_status": {
+          "name": "processing_status",
+          "type": "chat_processing_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "billing_status": {
+          "name": "billing_status",
+          "type": "chat_billing_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reserved_amount": {
+          "name": "reserved_amount",
+          "type": "numeric(16, 9)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actual_amount": {
+          "name": "actual_amount",
+          "type": "numeric(16, 9)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "chat_requests_year_month_format": {
+          "name": "chat_requests_year_month_format",
+          "value": "\"chat_requests\".\"year_month\" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'"
+        },
+        "chat_requests_amounts_nonnegative": {
+          "name": "chat_requests_amounts_nonnegative",
+          "value": "\n    \"chat_requests\".\"reserved_amount\" >= 0 AND \"chat_requests\".\"reserved_amount\" <> 'NaN'::numeric\n    AND (\"chat_requests\".\"actual_amount\" IS NULL OR (\"chat_requests\".\"actual_amount\" >= 0 AND \"chat_requests\".\"actual_amount\" <> 'NaN'::numeric))\n  "
+        },
+        "chat_requests_confirmed_actual": {
+          "name": "chat_requests_confirmed_actual",
+          "value": "(\"chat_requests\".\"billing_status\" = 'confirmed') = (\"chat_requests\".\"actual_amount\" IS NOT NULL)"
+        },
+        "chat_requests_expiry": {
+          "name": "chat_requests_expiry",
+          "value": "\n    (\"chat_requests\".\"processing_status\" <> 'processing' OR \"chat_requests\".\"expires_at\" IS NOT NULL)\n    AND (\"chat_requests\".\"expires_at\" IS NULL OR \"chat_requests\".\"expires_at\" > \"chat_requests\".\"created_at\")\n  "
+        },
+        "chat_requests_rejected_zero": {
+          "name": "chat_requests_rejected_zero",
+          "value": "\n    \"chat_requests\".\"processing_status\" <> 'budget_rejected'\n    OR (\"chat_requests\".\"billing_status\" = 'released' AND \"chat_requests\".\"reserved_amount\" = 0 AND \"chat_requests\".\"expires_at\" IS NULL)\n  "
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.chat_billing_status": {
+      "name": "chat_billing_status",
+      "schema": "public",
+      "values": [
+        "reserved",
+        "confirmed",
+        "released",
+        "estimated"
+      ]
+    },
+    "public.chat_history_status": {
+      "name": "chat_history_status",
+      "schema": "public",
+      "values": [
+        "success",
+        "failed",
+        "safety_rejected"
+      ]
+    },
+    "public.chat_processing_status": {
+      "name": "chat_processing_status",
+      "schema": "public",
+      "values": [
+        "processing",
+        "completed",
+        "failed",
+        "expired",
+        "budget_rejected"
+      ]
+    }
+  },
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
