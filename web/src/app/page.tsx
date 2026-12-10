@@ -1,7 +1,5 @@
+import { Access } from "../ui/access";
+
 export default function Home() {
-  return (
-    <main className="p-8">
-      <h1 className="text-2xl font-semibold">もちゃーWeb</h1>
-    </main>
-  );
+  return <Access page="home" />;
 }
