@@ -145,14 +145,15 @@ describe.skipIf(process.env.RUN_NEON_INTEGRATION !== "1")("isolated development 
     });
     expect(await parentHistories()).toMatchObject([{ requestId: id }]);
     expect(await cleanup()).toBe(true);
-    expect(await withDb((db) => db.select().from(chatHistories).where(eq(chatHistories.requestId, refused))))
-      .toEqual([]);
+    const retained = await withDb((db) => db.select({ id: chatHistories.requestId }).from(chatHistories)
+      .where(inArray(chatHistories.requestId, [id, refused])));
+    expect(retained).toEqual([{ id }]);
   }, 90_000);
 
   test("daily cleanup preserves current, processing and unsettled requests", async () => {
-    const [expired, processing, unsettled, current] = Array.from({ length: 4 }, fixture);
+    const [expired, processing, unsettled, current, oldHistory] = Array.from({ length: 5 }, fixture);
     const old = {
-      yearMonth: japanYearMonth(sql`clock_timestamp() - interval '1 month'`),
+      yearMonth: japanYearMonth(sql`(clock_timestamp() - interval '35 days')`),
       reservedAmount: "0.21536",
     };
     await withDb((db) => db.insert(chatRequests).values([
@@ -163,6 +164,19 @@ describe.skipIf(process.env.RUN_NEON_INTEGRATION !== "1")("isolated development 
       { ...old, requestId: current, yearMonth: japanYearMonth(sql`clock_timestamp()`),
         processingStatus: "budget_rejected", billingStatus: "released", reservedAmount: "0" },
     ]));
+    await withDb((db) => db.insert(chatHistories).values({
+      requestId: oldHistory, status: "failed", userMessage: "架空の発言",
+      createdAt: sql`clock_timestamp() - interval '31 days'`,
+    }));
+    // Hold the ledger advisory lock on a separate connection to fail the requests-side cleanup.
+    await withDb((db) => db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(${0x4d4f4348}::bigint)`);
+      expect(await cleanup()).toBe(false);
+    }));
+    expect(await withDb((db) => db.select().from(chatHistories).where(eq(chatHistories.requestId, oldHistory))))
+      .toEqual([]);
+    expect(await requestRecord(expired)).toMatchObject({ billingStatus: "estimated" });
+
     expect(await cleanup()).toBe(true);
     expect(await requestRecord(expired)).toBeUndefined();
     expect(await requestRecord(processing)).toMatchObject({ processingStatus: "processing", billingStatus: "reserved" });
