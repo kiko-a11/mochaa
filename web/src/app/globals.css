@@ -47,7 +47,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .refusal-label { color: #8e4f1f; }
 
 .play-room {
-  --character: clamp(2.2rem, 11vw, 4.3rem);
+  --character: clamp(4rem, 26vw, 7.5rem);
+  container-type: size;
   position: relative;
   isolation: isolate;
   flex: none;
@@ -57,24 +58,66 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   border: 1px solid #e3cfab;
   background: linear-gradient(#fdf5df 0 73%, #ebd7b4 73%);
 }
-.play-room.compact { height: 6.6rem; --character: clamp(2rem, 10vw, 2.8rem); }
+.play-room.compact { height: 6.6rem; --character: clamp(3rem, 18vw, 4.25rem); }
 .garden-window { position: absolute; left: 8%; top: 10%; width: 23%; height: 36%; border: .4rem solid #fffdf3; border-radius: 3rem 3rem .6rem .6rem; background: linear-gradient(#a8dae3 65%, #a9d7a8 66%); }
 .garden-window::after, .garden-window::before { content: ""; position: absolute; background: #fffdf3; }
 .garden-window::after { top: 0; bottom: 0; width: .24rem; left: calc(50% - .12rem); }
 .garden-window::before { left: 0; right: 0; height: .24rem; top: calc(50% - .12rem); }
 .garden-cushion { position: absolute; width: 22%; height: 11%; bottom: 15%; right: 7%; border-radius: 50%; background: #ddb362; box-shadow: inset 0 -.25rem #c59b4d; opacity: .55; }
-.creature-floor { position: absolute; inset: auto .6rem 1rem; display: flex; align-items: end; justify-content: center; }
-.creature-slot { display: grid; place-items: center; width: min(20%, 6rem); }
-.creature-place { display: grid; place-items: center; position: relative; width: var(--character); height: var(--character); }
+.creature-floor {
+  --display-size: min(var(--character), calc(100cqh - 2.75rem));
+  position: absolute;
+  inset: auto max(.6rem, calc(var(--display-size) / 2 - 1rem)) 1rem;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+}
+.creature-slot { display: grid; place-items: center; grid-template-columns: minmax(0, 1fr); flex: 0 1 calc(var(--display-size) + 1.25rem); min-width: 0; }
+.creature-place { display: grid; place-items: center; position: relative; width: var(--display-size); aspect-ratio: 1; }
 .creature-speech { z-index: 1; white-space: nowrap; position: absolute; bottom: calc(100% + 3px); background: white; border: 1px solid var(--line); padding: .12rem .32rem; border-radius: .6rem; font-size: .7rem; pointer-events: none; }
 .creature-button { position: relative; width: 100%; height: 100%; border-radius: 48% 51% 45% 46%; }
-.creature-face { position: absolute; inset: 0; display: block; border-radius: 48% 51% 45% 46%; background: radial-gradient(circle at 35% 20%, #fffaca, #f5cf6d 76%); box-shadow: inset 0 -.22em .35em #dea647aa, 0 .18em .35em #866d3f40; }
-.creature-face::before, .creature-face::after { content: ""; position: absolute; top: 45%; width: 8%; height: 11%; border-radius: 50%; background: #483a2a; }
-.creature-face::before { left: 30%; box-shadow: -.13rem .38rem 0 .035rem #f3a78b; }
-.creature-face::after { right: 30%; box-shadow: .13rem .38rem 0 .035rem #f3a78b; }
-.creature-mouth { position: absolute; left: 45%; top: 58%; width: 10%; height: 8%; border-bottom: .11rem solid #6b452b; border-radius: 50%; }
+/* The supplied sheet is 8 columns by 11 rows, with 192 × 208 px per frame. */
+.creature-face {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: calc(100% * 12 / 13);
+  aspect-ratio: 12 / 13;
+  transform: translateX(-50%);
+  background: url("/mochaa/sprites.png") no-repeat 0 0 / 800% 1100%;
+  pointer-events: none;
+}
+.creature-face--idle { animation: mochaa-blink 3s steps(1, end) infinite; }
+@keyframes mochaa-blink {
+  0%, 88%, 96%, 100% { background-position-x: 0%; }
+  88.1%, 95.9% { background-position-x: calc(100% / 7); }
+}
+.creature-face--right, .creature-face--left { animation: mochaa-step .68s steps(7, end) 2; }
+.creature-face--right { background-position-y: 10%; }
+.creature-face--left { background-position-y: 20%; }
+@keyframes mochaa-step { from { background-position-x: 0%; } to { background-position-x: 100%; } }
+.creature-face--stretch { background-position-y: 60%; animation: mochaa-stretch .65s steps(5, end); }
+.creature-face--jump { background-position-y: 40%; animation: mochaa-hop .65s steps(4, end); }
+.creature-face--happy { background-position: calc(500% / 7) 70%; }
+@keyframes mochaa-stretch { from { background-position-x: 0%; } to { background-position-x: calc(500% / 7); } }
+@keyframes mochaa-hop { from { background-position-x: 0%; } to { background-position-x: calc(400% / 7); } }
+.creature-face--surprised { background-position-y: 90%; }
+.creature-mouth {
+  position: absolute;
+  left: 50%;
+  top: 41%;
+  width: 11%;
+  height: 12%;
+  transform: translate(-50%, -15%);
+  border-radius: 50%;
+  background: #4a2a21;
+  box-shadow: 0 0 0 .05em #fff0d7;
+}
 .garden-notice { display: grid; justify-items: center; gap: .3rem; padding: .5rem; font-weight: 800; }
-.garden-roll { position: relative; width: 3rem; height: 3rem; }
+.play-room--landscape { height: 76dvh; }
+.play-room--landscape .garden-notice { grid-template-rows: auto 1fr; height: 100%; }
+.play-room--landscape .garden-notice p { position: relative; z-index: 1; }
+.garden-roll { position: relative; align-self: center; width: min(54dvh, 55vw); aspect-ratio: 1; }
 
 .room-chat { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .timeline { flex: 1; min-height: 1.5rem; overflow-y: auto; padding: .55rem .25rem; scrollbar-gutter: stable; }
@@ -90,6 +133,3 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .composer-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; padding-top: .35rem; }
 .composer-actions span { color: var(--muted); font-size: .82rem; }
 .notice { font-size: .92rem; padding: .3rem; overflow-wrap: anywhere; }
-@media (max-width: 320px) {
-  .play-room { --character: clamp(1.65rem, 10vw, 2.3rem); }
-}

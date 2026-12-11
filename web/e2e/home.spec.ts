@@ -43,10 +43,16 @@ test("touch remains available when the budget stops chat", async ({ page }) => {
   await expect(page.getByText(/2027年1月1日から/)).toBeVisible();
   const creatures = page.getByRole("button", { name: /をなでる/ });
   await expect(creatures).toHaveCount(1);
-  await page.evaluate(() => { Math.random = () => 0.9; });
-  await page.clock.runFor(4900);
+  await page.evaluate(() => { Math.random = () => 0.1; });
+  await page.clock.fastForward(29_000);
+  await expect(creatures).toHaveCount(1);
+  await page.clock.fastForward(1_000);
   await expect(creatures).toHaveCount(2);
-  await page.clock.runFor(5200);
+  await page.evaluate(() => { Math.random = () => 0.9; });
+  await page.clock.fastForward(30_000);
+  await expect(creatures).toHaveCount(2);
+  await page.evaluate(() => { Math.random = () => 0.5; });
+  await page.clock.fastForward(30_000);
   await expect(creatures).toHaveCount(1);
   await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveCount(0);
   await page.getByRole("button", { name: /もちゃー 1 をなでる/ }).click();
@@ -132,4 +138,47 @@ test("cancels a delayed response when disconnecting without resending", async ({
   expect(await page.evaluate(() => localStorage.getItem("mochaa.long-term-memory"))).toBeNull();
   await expect(page.getByText("おくれた返答")).toHaveCount(0);
   expect(calls).toBe(1);
+});
+
+test("walks across the room and turns before leaving it", async ({ page }) => {
+  await mockRoom(page);
+  await page.evaluate(() => { Math.random = () => 0.01; });
+  const creature = page.locator(".creature-place").first();
+  await expect(creature).toBeVisible();
+  const start = (await creature.boundingBox())!.x;
+  await expect.poll(async () => (await creature.boundingBox())!.x).toBeLessThan(start - 35);
+  await expect(creature.locator(".creature-face--right")).toBeVisible({ timeout: 8_000 });
+  const room = (await page.locator(".play-room").boundingBox())!;
+  const position = (await creature.boundingBox())!;
+  expect(position.x).toBeGreaterThanOrEqual(room.x);
+  expect(position.x + position.width).toBeLessThanOrEqual(room.x + room.width);
+});
+
+test("two creatures briefly stack during play", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 540 });
+  await page.clock.install();
+  await mockRoom(page);
+  await expect(page.locator(".creature-slot")).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => 0.1; });
+  await page.clock.fastForward(30_001);
+  await expect(page.locator(".creature-slot")).toHaveCount(2);
+  await page.clock.fastForward(3_001);
+  await expect(page.locator('[data-stacking="top"]')).toBeVisible();
+  await page.clock.fastForward(2_351);
+  await expect(page.locator("[data-stacking]")).toHaveCount(0);
+  await expect(page.locator(".creature-slot")).toHaveCount(2);
+});
+
+
+test("a creature changes size briefly every 30 seconds", async ({ page }) => {
+  await page.clock.install();
+  await mockRoom(page);
+  await expect(page.locator(".creature-slot")).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => 0.8; });
+  await page.clock.fastForward(29_000);
+  await expect(page.locator("[data-resizing]")).toHaveCount(0);
+  await page.clock.fastForward(1_001);
+  await expect(page.locator('[data-resizing="shrink"]')).toBeVisible();
+  await page.clock.fastForward(1_851);
+  await expect(page.locator("[data-resizing]")).toHaveCount(0);
 });

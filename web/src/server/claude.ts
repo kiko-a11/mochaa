@@ -85,10 +85,19 @@ export function createClaudeClient(apiKey: string, transport: typeof fetch): Mod
   };
 }
 
-// IM-02 serves only this mock. Real activation is an explicit integration decision.
+
 export const mockModel: Model = async () => ({
   kind: "reply",
   reply: "おはなししてくれてありがとうもちゃー！",
   updates: [],
   actual: 0n,
 });
+
+export function configuredModel(): Model | undefined {
+  const mode = process.env.CLAUDE_MODE ?? "mock";
+  if (mode === "mock") return mockModel;
+  if (mode !== "live") return undefined;
+
+  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  return key ? createClaudeClient(key, fetch) : undefined;
+}

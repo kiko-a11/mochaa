@@ -43,7 +43,9 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node scripts/migrate.mjs"
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:prod:check": "node scripts/migrate-production.mjs check",
+    "db:prod:migrate": "node scripts/migrate-production.mjs apply"
   },
   "overrides": {
     "@esbuild-kit/core-utils": {

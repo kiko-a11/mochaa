@@ -148,4 +148,25 @@ describe.skipIf(process.env.RUN_NEON_INTEGRATION !== "1")("isolated development 
     expect(await withDb((db) => db.select().from(chatHistories).where(eq(chatHistories.requestId, refused))))
       .toEqual([]);
   }, 90_000);
+
+  test("daily cleanup preserves current, processing and unsettled requests", async () => {
+    const [expired, processing, unsettled, current] = Array.from({ length: 4 }, fixture);
+    const old = {
+      yearMonth: japanYearMonth(sql`clock_timestamp() - interval '1 month'`),
+      reservedAmount: "0.21536",
+    };
+    await withDb((db) => db.insert(chatRequests).values([
+      { ...old, requestId: expired, processingStatus: "expired", billingStatus: "estimated" },
+      { ...old, requestId: processing, processingStatus: "processing", billingStatus: "reserved",
+        createdAt: sql`clock_timestamp() - interval '2 days'`, expiresAt: sql`clock_timestamp() - interval '1 day'` },
+      { ...old, requestId: unsettled, processingStatus: "failed", billingStatus: "reserved" },
+      { ...old, requestId: current, yearMonth: japanYearMonth(sql`clock_timestamp()`),
+        processingStatus: "budget_rejected", billingStatus: "released", reservedAmount: "0" },
+    ]));
+    expect(await cleanup()).toBe(true);
+    expect(await requestRecord(expired)).toBeUndefined();
+    expect(await requestRecord(processing)).toMatchObject({ processingStatus: "processing", billingStatus: "reserved" });
+    expect(await requestRecord(unsettled)).toMatchObject({ processingStatus: "failed", billingStatus: "reserved" });
+    expect(await requestRecord(current)).toMatchObject({ processingStatus: "budget_rejected", billingStatus: "released" });
+  }, 90_000);
 });

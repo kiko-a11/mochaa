@@ -1,7 +1,7 @@
 const allowedParameters = new Set(["sslmode", "channel_binding"]);
 const allowedTls = new Set(["require", "verify-ca", "verify-full"]);
 
-function parseDatabase(value) {
+export function parseDatabase(value) {
   const target = new URL(value);
   const name = decodeURIComponent(target.pathname.slice(1));
   const host = target.hostname.toLowerCase();
@@ -13,7 +13,7 @@ function parseDatabase(value) {
   return { target, name, host };
 }
 
-function endpoint(host) {
+export function endpoint(host) {
   return host.replace(/-pooler(?=\.)/, "");
 }
 

@@ -1,7 +1,15 @@
 import { defineConfig } from "drizzle-kit";
 import { verifiedDevelopmentDatabase } from "./scripts/dev-database.mjs";
 
-const credentials = process.env.MOCHAA_DRIZZLE_MIGRATE === "1"
+import { verifiedProductionDatabase } from "./scripts/prod-database.mjs";
+
+const production = process.env.MOCHAA_DRIZZLE_PRODUCTION === "1";
+const development = process.env.MOCHAA_DRIZZLE_MIGRATE === "1";
+if (production && development) throw new Error("Conflicting migration targets");
+
+const credentials = production
+  ? { dbCredentials: { url: verifiedProductionDatabase().url } }
+  : development
   ? { dbCredentials: { url: verifiedDevelopmentDatabase() } }
   : {};
 

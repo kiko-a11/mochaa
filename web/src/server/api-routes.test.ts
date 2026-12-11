@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { POST as sendChat } from "../app/api/chat/route";
 import { GET as childHistory } from "../app/api/chat/history/route";
 import { GET as parentHistory } from "../app/api/parent/history/route";
@@ -24,7 +24,15 @@ function post(path: string, body: unknown) {
   });
 }
 
-beforeEach(() => { vi.resetAllMocks(); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubEnv("CLAUDE_MODE", undefined);
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 test("unauthenticated callers cannot read and wrong roles cannot cross history boundaries", async () => {
   access.mockResolvedValueOnce(null).mockResolvedValueOnce("child").mockResolvedValueOnce("parent");
@@ -55,4 +63,57 @@ test("budget temporary stop is returned unchanged; invalid chat/log payloads tou
   expect((await sendChat(post("/api/chat", { message: " ", history: [], memories: [] }))).status).toBe(400);
   expect((await reportLog(post("/api/logs", { requestId: "wrong", text: "untrusted" }))).status).toBe(400);
   expect(ledger.reserve).not.toHaveBeenCalled();
+});
+
+const chat = { message: "りんごがすき", history: [], memories: [] };
+
+test.each(["unexpected", "", "live"])("rejects Claude configuration %j without reserving or contacting Claude", async (mode) => {
+  access.mockResolvedValue("child");
+  vi.stubEnv("CLAUDE_MODE", mode);
+  vi.stubEnv("ANTHROPIC_API_KEY", undefined);
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  const response = await sendChat(post("/api/chat", chat));
+  expect(response.status).toBe(500);
+  const { requestId } = await response.json();
+  expect(log.mock.calls).toEqual([[JSON.stringify({ event: "claude_configuration_error", requestId })]]);
+  expect(ledger.reserve).not.toHaveBeenCalled();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("explicit mock mode ignores the key and never contacts Claude", async () => {
+  access.mockResolvedValue("child");
+  vi.stubEnv("CLAUDE_MODE", "mock");
+  vi.stubEnv("ANTHROPIC_API_KEY", "fictional-key");
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  vi.mocked(ledger.reserve).mockResolvedValue({ kind: "admitted", budget: budgetState });
+  vi.mocked(ledger.settle).mockResolvedValue({ kind: "complete", budget: budgetState });
+  expect((await sendChat(post("/api/chat", chat))).status).toBe(200);
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("live mode calls the existing transport once, only after admission", async () => {
+  access.mockResolvedValue("child");
+  vi.stubEnv("CLAUDE_MODE", "live");
+  vi.stubEnv("ANTHROPIC_API_KEY", "fictional-key");
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    stop_reason: "end_turn", usage: { input_tokens: 100, output_tokens: 20 },
+    content: [{ type: "text", text: JSON.stringify({ reply: "りんご、いいねもちゃー！", memoryUpdates: [] }) }],
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  vi.mocked(ledger.reserve)
+    .mockResolvedValueOnce({ kind: "blocked", budget: { ...budgetState, stopped: true } })
+    .mockRejectedValueOnce(new Error("fixture reservation failure"))
+    .mockResolvedValueOnce({ kind: "admitted", budget: budgetState });
+  vi.mocked(ledger.settle).mockResolvedValue({ kind: "complete", budget: budgetState });
+
+  expect((await sendChat(post("/api/chat", chat))).status).toBe(429);
+  expect((await sendChat(post("/api/chat", chat))).status).toBe(503);
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect((await sendChat(post("/api/chat", chat))).status).toBe(200);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(ledger.reserve).mock.invocationCallOrder[2]).toBeLessThan(fetchMock.mock.invocationCallOrder[0]);
+  expect(ledger.settle).toHaveBeenCalledWith(expect.any(String), 200_000n, expect.objectContaining({ status: "success" }));
 });
