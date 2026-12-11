@@ -40,6 +40,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .room-header .quiet-button { font-size: .9rem; }
 .parent-screen { width: min(100%, 47rem); margin: auto; padding: 1rem; }
 .history-day { margin-top: .8rem; padding: 1rem; overflow-wrap: anywhere; }
+.clear-history-button { margin-bottom: .5rem; padding: .45rem .75rem; border: 1px solid currentColor; border-radius: .6rem; color: #963b35; font-weight: 700; }
 .history-day h2 { font-weight: 750; }
 .history-day li { display: grid; grid-template-columns: 3.5rem 1fr; gap: .5rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px solid var(--line); }
 .history-day li p { white-space: pre-wrap; }

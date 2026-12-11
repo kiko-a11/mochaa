@@ -1,6 +1,7 @@
 import { memoryCategories, type Memory, type MemoryUpdate } from "../shared/api-contract";
 
 export const memoryKey = "mochaa.long-term-memory";
+export const memoryResetKey = "mochaa.memory-reset";
 const allowed = new Set<string>(memoryCategories);
 
 export function readMemory(storage: Storage) {
@@ -14,7 +15,7 @@ export function readMemory(storage: Storage) {
     }
   }
   // Preserve corrupted entries on the wire so the server can return an authoritative repair.
-  return { raw, value: value as Memory[] };
+  return { raw, reset: storage.getItem(memoryResetKey), value: value as Memory[] };
 }
 
 function validate(memories: Memory[]) {
@@ -33,7 +34,7 @@ export function saveMemory(
 ): "saved" | "changed" | "failed" {
   if (!repair && updates.length === 0) return "saved";
   try {
-    if (storage.getItem(memoryKey) !== snapshot.raw) return "changed";
+    if (storage.getItem(memoryKey) !== snapshot.raw || storage.getItem(memoryResetKey) !== snapshot.reset) return "changed";
     if (repair) {
       if (!validate(repair)) return "failed";
       storage.setItem(memoryKey, JSON.stringify(repair));
@@ -56,4 +57,9 @@ export function saveMemory(
   } catch {
     return "failed";
   }
+}
+
+export function clearMemory(storage: Storage) {
+  storage.removeItem(memoryKey);
+  storage.setItem(memoryResetKey, crypto.randomUUID());
 }

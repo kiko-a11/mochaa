@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { POST as sendChat } from "../app/api/chat/route";
 import { GET as childHistory } from "../app/api/chat/history/route";
-import { GET as parentHistory } from "../app/api/parent/history/route";
+import { GET as parentHistory, DELETE as clearParentHistory } from "../app/api/parent/history/route";
 import { GET as budget } from "../app/api/budget/route";
 import { POST as reportLog } from "../app/api/logs/route";
 import type { Role } from "../shared/api-contract";
@@ -11,7 +11,7 @@ import * as ledger from "./ledger";
 const access = vi.hoisted(() => vi.fn<() => Promise<Role | null>>());
 vi.mock("./auth", () => ({ authenticatedRole: access }));
 vi.mock("./ledger", () => ({
-  budgetState: vi.fn(), latestHistories: vi.fn(), parentHistories: vi.fn(),
+  budgetState: vi.fn(), latestHistories: vi.fn(), parentHistories: vi.fn(), clearHistories: vi.fn(),
   reserve: vi.fn(), saveRejection: vi.fn(), settle: vi.fn(),
 }));
 
@@ -116,4 +116,20 @@ test("live mode calls the existing transport once, only after admission", async 
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(vi.mocked(ledger.reserve).mock.invocationCallOrder[2]).toBeLessThan(fetchMock.mock.invocationCallOrder[0]);
   expect(ledger.settle).toHaveBeenCalledWith(expect.any(String), 200_000n, expect.objectContaining({ status: "success" }));
+});
+
+test("history deletion requires the parent role and same origin, and waits for active chat", async () => {
+  function remove(requestOrigin = origin) {
+    return clearParentHistory(new Request(origin + "/api/parent/history", {
+      method: "DELETE", headers: { origin: requestOrigin },
+    }));
+  }
+  access.mockResolvedValueOnce(null).mockResolvedValueOnce("child").mockResolvedValue("parent");
+  expect((await remove()).status).toBe(401);
+  expect((await remove()).status).toBe(403);
+  expect((await remove("https://example.test")).status).toBe(403);
+  expect(ledger.clearHistories).not.toHaveBeenCalled();
+  vi.mocked(ledger.clearHistories).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  expect((await remove()).status).toBe(409);
+  expect((await remove()).status).toBe(204);
 });

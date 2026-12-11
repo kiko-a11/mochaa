@@ -5,7 +5,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState, useSyncExtern
 import { validChatMessage, type BudgetState, type HistoryEntry } from "../shared/api-contract";
 import { CommonError, invalidatingSession, Loading, Logout } from "./access";
 import { ApiFailure, appApi } from "./api";
-import { readMemory, saveMemory } from "./memory";
+import { memoryResetKey, readMemory, saveMemory } from "./memory";
 import { PlayRoom } from "./play-room";
 
 const refusal = "そのおはなしには おへんじできないもちゃー。";
@@ -67,6 +67,14 @@ export function Room() {
   useEffect(() => {
     const operation = new AbortController();
     life.current = operation;
+    function resetFromParent(event: StorageEvent) {
+      if (event.key === memoryResetKey) {
+        operation.abort();
+        pending.current?.controller.abort();
+        location.reload();
+      }
+    }
+    window.addEventListener("storage", resetFromParent, { signal: operation.signal });
     const initial = Promise.resolve().then(() => {
       readMemory(localStorage);
       return Promise.allSettled([appApi.history(operation.signal), appApi.budget(operation.signal)]);

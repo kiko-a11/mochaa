@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { validChatMessage } from "../shared/api-contract";
-import { memoryKey, readMemory, saveMemory } from "../ui/memory";
+import { clearMemory, memoryKey, readMemory, saveMemory } from "../ui/memory";
 import { nextBudgetDate } from "../ui/room";
 
 describe("chat controls", () => {
@@ -23,6 +23,15 @@ describe("local memory", () => {
     localStorage.setItem(memoryKey, JSON.stringify([{ id: 4, category: "preference", value: "りんご" }]));
     expect(saveMemory(localStorage, snapshot, [], [])).toBe("changed");
     expect(readMemory(localStorage).value[0].id).toBe(4);
+  });
+
+  test("a deliberate reset prevents a delayed reply from repopulating empty memory", () => {
+    localStorage.removeItem(memoryKey);
+    const snapshot = readMemory(localStorage);
+    clearMemory(localStorage);
+    expect(saveMemory(localStorage, snapshot,
+      [{ op: "add", id: 1, category: "preference", value: "りんご" }])).toBe("changed");
+    expect(localStorage.getItem(memoryKey)).toBeNull();
   });
 
   test("applies validated operations and safely replaces a broken snapshot", () => {

@@ -211,3 +211,17 @@ export async function cleanup(): Promise<boolean> {
   }
   return success;
 }
+
+export function clearHistories(): Promise<boolean> {
+  return withDb((db) => db.transaction(async (tx) => {
+    await acquireLock(tx);
+    const { instant } = await clock(tx);
+    const [active] = await tx.select({ requestId: chatRequests.requestId }).from(chatRequests)
+      .where(and(eq(chatRequests.processingStatus, "processing"), gt(chatRequests.expiresAt, sql<Date>`${instant}::timestamptz`)))
+      .limit(1);
+    if (active) return false;
+
+    await tx.delete(chatHistories);
+    return true;
+  }));
+}

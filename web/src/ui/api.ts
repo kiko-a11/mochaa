@@ -31,6 +31,7 @@ export const appApi = {
   },
   history: (signal?: AbortSignal) => request<HistoryEntry[]>("/api/chat/history", { signal }),
   parentHistory: (signal?: AbortSignal) => request<ParentHistoryDay[]>("/api/parent/history", { signal }),
+  clearHistory: () => request<void>("/api/parent/history", { method: "DELETE" }),
   budget: (signal?: AbortSignal) => request<BudgetState>("/api/budget", { signal }),
   chat: (payload: ChatRequest, signal: AbortSignal) => request<ChatResponse>("/api/chat", {
     method: "POST",
