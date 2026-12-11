@@ -44,15 +44,15 @@ test("touch remains available when the budget stops chat", async ({ page }) => {
   const creatures = page.getByRole("button", { name: /をなでる/ });
   await expect(creatures).toHaveCount(1);
   await page.evaluate(() => { Math.random = () => 0.1; });
-  await page.clock.fastForward(29_000);
+  await page.clock.fastForward(9_000);
   await expect(creatures).toHaveCount(1);
   await page.clock.fastForward(1_000);
   await expect(creatures).toHaveCount(2);
   await page.evaluate(() => { Math.random = () => 0.9; });
-  await page.clock.fastForward(30_000);
+  await page.clock.fastForward(10_000);
   await expect(creatures).toHaveCount(2);
   await page.evaluate(() => { Math.random = () => 0.5; });
-  await page.clock.fastForward(30_000);
+  await page.clock.fastForward(10_000);
   await expect(creatures).toHaveCount(1);
   await expect(page.getByRole("textbox", { name: "メッセージ" })).toHaveCount(0);
   await page.getByRole("button", { name: /もちゃー 1 をなでる/ }).click();
@@ -64,6 +64,11 @@ test("touch remains available when the budget stops chat", async ({ page }) => {
 
 test("preserves the next draft, blocks IME-time submits and discards a safety refusal's input", async ({ page }) => {
   await mockRoom(page);
+  await page.route("**/api/chat/history", (route) => route.fulfill({
+    json: Array.from({ length: 8 }, (_, index) => ({
+      requestId: String(index), status: "success", userMessage: "こんにちは", assistantReply: "こんにちはもちゃー",
+    })),
+  }));
   let requested!: () => void;
   const received = new Promise<void>((resolve) => { requested = resolve; });
   let release!: () => void;
@@ -84,8 +89,11 @@ test("preserves the next draft, blocks IME-time submits and discards a safety re
   await expect(input).toHaveValue("架空の拒否入力");
   expect(calls).toBe(0);
   await input.dispatchEvent("compositionend");
+  const chatLog = page.getByRole("log");
+  await chatLog.evaluate((element) => { element.scrollTop = 0; });
   await send.click();
   await received;
+  await expect.poll(() => chatLog.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeLessThan(2);
   await input.fill("つぎのことば");
   await expect(send).toBeDisabled();
   release();
@@ -160,10 +168,11 @@ test("two creatures briefly stack during play", async ({ page }) => {
   await mockRoom(page);
   await expect(page.locator(".creature-slot")).toHaveCount(1);
   await page.evaluate(() => { Math.random = () => 0.1; });
-  await page.clock.fastForward(30_001);
+  await page.clock.fastForward(10_001);
   await expect(page.locator(".creature-slot")).toHaveCount(2);
   await page.clock.fastForward(3_001);
   await expect(page.locator('[data-stacking="top"]')).toBeVisible();
+  await expect(page.getByText("くしゅん！")).toHaveCount(1);
   await page.clock.fastForward(2_351);
   await expect(page.locator("[data-stacking]")).toHaveCount(0);
   await expect(page.locator(".creature-slot")).toHaveCount(2);
@@ -175,10 +184,69 @@ test("a creature changes size briefly every 30 seconds", async ({ page }) => {
   await mockRoom(page);
   await expect(page.locator(".creature-slot")).toHaveCount(1);
   await page.evaluate(() => { Math.random = () => 0.8; });
-  await page.clock.fastForward(29_000);
+  await page.clock.fastForward(18_100);
+  await page.clock.fastForward(6_100);
+  await page.clock.fastForward(4_800);
   await expect(page.locator("[data-resizing]")).toHaveCount(0);
   await page.clock.fastForward(1_001);
   await expect(page.locator('[data-resizing="shrink"]')).toBeVisible();
   await page.clock.fastForward(1_851);
   await expect(page.locator("[data-resizing]")).toHaveCount(0);
+});
+
+test("creatures nap independently, hide together and scatter when found", async ({ page }) => {
+  await page.clock.install();
+  await mockRoom(page);
+  await expect(page.locator(".creature-slot")).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => 0.99; });
+  await page.clock.fastForward(2_100);
+  await expect(page.locator(".creature-face--nap")).toBeVisible();
+  await page.evaluate(() => { Math.random = () => 0.1; });
+  await page.clock.fastForward(8_000);
+  await expect(page.locator(".creature-slot")).toHaveCount(2);
+  await page.evaluate(() => { Math.random = () => 0.99; });
+  await page.clock.fastForward(3_100);
+  await page.clock.fastForward(2_500);
+  await page.clock.fastForward(2_500);
+  const hidden = page.getByRole("button", { name: "かくれているもちゃーを見つける" });
+  await expect(hidden).toHaveCount(2);
+  await hidden.last().click({ position: { x: 50, y: 7 } });
+  await expect(page.getByText("みつかっちゃった！")).toBeVisible();
+  await expect(hidden).toHaveCount(0);
+  await expect(page.locator('[data-hideout="scattering"]')).toHaveCount(2);
+  await page.clock.fastForward(701);
+  await expect(page.locator("[data-hideout]")).toHaveCount(0);
+});
+
+
+test("population commands are local and every creature responds within the limits", async ({ page }) => {
+  await mockRoom(page);
+  await page.evaluate(() => { Math.random = () => .9; });
+  let chatCalls = 0;
+  await page.route("**/api/chat", (route) => {
+    chatCalls++;
+    return route.abort();
+  });
+  const creatures = page.locator(".creature-slot");
+  const textbox = page.getByRole("textbox", { name: "メッセージ" });
+  async function command(text: string) {
+    await textbox.fill(text);
+    await page.getByRole("button", { name: "送信" }).click();
+  }
+
+  await command("へって");
+  await expect(page.getByText("もちゃ？", { exact: true })).toHaveCount(1);
+  await expect(creatures).toHaveCount(1);
+  for (let count = 1; count < 5; count++) {
+    await command(count % 2 ? "ふえて" : "増えて");
+    await expect(page.getByText("もちゃっ！", { exact: true })).toHaveCount(count);
+    await expect(creatures).toHaveCount(count + 1);
+  }
+  await command("増えて");
+  await expect(page.getByText("もちゃ？", { exact: true })).toHaveCount(5);
+  await expect(creatures).toHaveCount(5);
+  await command("減って");
+  await expect(page.getByText("もちゃっ！", { exact: true })).toHaveCount(5);
+  await expect(creatures).toHaveCount(4);
+  expect(chatCalls).toBe(0);
 });

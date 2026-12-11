@@ -64,7 +64,28 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .garden-window::after, .garden-window::before { content: ""; position: absolute; background: #fffdf3; }
 .garden-window::after { top: 0; bottom: 0; width: .24rem; left: calc(50% - .12rem); }
 .garden-window::before { left: 0; right: 0; height: .24rem; top: calc(50% - .12rem); }
-.garden-cushion { position: absolute; width: 22%; height: 11%; bottom: 15%; right: 7%; border-radius: 50%; background: #ddb362; box-shadow: inset 0 -.25rem #c59b4d; opacity: .55; }
+.garden-cushion {
+  position: absolute;
+  right: 7%;
+  bottom: 12%;
+  width: clamp(3.6rem, 26%, 9rem);
+  height: clamp(1.2rem, 19%, 3.25rem);
+  pointer-events: none;
+  border: 1px solid #c59349;
+  border-radius: 24% 24% 22% 22% / 36% 36% 30% 30%;
+  background:
+    radial-gradient(ellipse at 38% 20%, #ffe7ad 0%, transparent 70%),
+    linear-gradient(175deg, #f5d58d, #e3ae61 82%, #cc944e);
+  box-shadow: inset 0 .14rem .25rem #fff4cf, inset 0 -.28rem .35rem #b9844155, 0 .28rem .22rem #8d5f3433;
+}
+.garden-cushion::after {
+  content: "";
+  position: absolute;
+  inset: .19rem .22rem .24rem;
+  border: 1px dashed #b67d4666;
+  border-radius: inherit;
+}
+.play-room:has([data-hideout="hidden"]) .garden-cushion { z-index: 1; }
 .creature-floor {
   --display-size: min(var(--character), calc(100cqh - 2.75rem));
   position: absolute;
@@ -87,6 +108,34 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
   transform: translateX(-50%);
   background: url("/mochaa/sprites.png") no-repeat 0 0 / 800% 1100%;
   pointer-events: none;
+}
+.creature-button--hidden { clip-path: inset(0 0 85%); }
+.creature-face--nap {
+  background-position: calc(400% / 7) 50%;
+  animation: mochaa-nap 1.5s ease-in-out infinite alternate;
+  transform-origin: bottom center;
+}
+@keyframes mochaa-nap {
+  from { transform: translateX(-50%) scaleY(.97); }
+  to { transform: translateX(-50%) scaleY(1.04); }
+}
+.creature-slot[data-stacking="base"] { position: relative; }
+.creature-sneeze {
+  position: absolute;
+  bottom: 75%;
+  z-index: 2;
+  padding: .15rem .4rem;
+  border-radius: .65rem;
+  background: white;
+  font-size: .8rem;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: mochaa-sneeze 2.2s both;
+}
+@keyframes mochaa-sneeze {
+  0%, 39%, 85%, 100% { opacity: 0; }
+  48%, 72% { opacity: 1; }
 }
 .creature-face--idle { animation: mochaa-blink 3s steps(1, end) infinite; }
 @keyframes mochaa-blink {

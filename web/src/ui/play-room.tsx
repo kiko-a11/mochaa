@@ -3,7 +3,7 @@
 import { animate, AnimatePresence, motion, useMotionValue, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-const actions = ["left", "right", "idle", "roll", "stretch", "jump"] as const;
+const actions = ["left", "right", "idle", "roll", "stretch", "jump", "nap"] as const;
 const phrases = ["もちもち！", "わあい！", "えへへ！", "もちゃっ！"];
 const poses = {
   idle: { y: 0, scaleX: 1, scaleY: 1, rotate: 0 },
@@ -12,6 +12,7 @@ const poses = {
   roll: { y: 0, scaleX: 1, scaleY: 1, rotate: [0, 170, 360] },
   stretch: { y: 0, scaleX: [1, 1.15, 1], scaleY: [1, .8, 1], rotate: 0 },
   jump: { y: [0, -16, 0], scaleX: 1, scaleY: 1, rotate: 0 },
+  nap: { y: 0, scaleX: 1.09, scaleY: .78, rotate: 0 },
   happy: { y: [0, -14, 0], scaleX: [1, .9, 1], scaleY: [1, 1.1, 1], rotate: [0, -10, 0] },
 };
 
@@ -45,13 +46,16 @@ function walkingBounds(element: HTMLElement, room: Element, offset: number) {
   };
 }
 
-function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size }: {
+function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidden, onReveal, cheering }: {
   id: number;
   autonomous: boolean;
   paused: boolean;
   cancelTouch: number;
   rosterSize: number;
   size?: number;
+  hidden: boolean;
+  cheering?: "もちゃっ！" | "もちゃ？";
+  onReveal: () => void;
 }) {
   const reducedMotion = useReducedMotion();
   const [move, setMove] = useState<{ action: Action; target?: number; sequence: number }>({ action: "idle", sequence: 0 });
@@ -79,7 +83,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size }: {
     return () => observer.disconnect();
   }, [rosterSize, x]);
 
-  const walkingAllowed = autonomous && !paused && !currentTouch && !reducedMotion && size === undefined;
+  const walkingAllowed = autonomous && !paused && !currentTouch && !reducedMotion && size === undefined && !hidden;
   useEffect(() => {
     if (!walkingAllowed || move.target === undefined) return;
     const movement = animate(x, move.target, { duration: 1.36, ease: "linear" });
@@ -88,7 +92,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size }: {
 
   useEffect(() => {
     if (!walkingAllowed) return;
-    const timer = window.setInterval(() => {
+    const timer = window.setTimeout(() => {
       const element = place.current;
       const room = element?.closest(".play-room");
       let action = actions[Math.floor(Math.random() * actions.length)];
@@ -108,9 +112,9 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size }: {
         }
       }
       setMove(previous => ({ action, target, sequence: previous.sequence + 1 }));
-    }, 1650 + (id % 5) * 219);
-    return () => window.clearInterval(timer);
-  }, [walkingAllowed, id, x]);
+    }, move.action === "nap" ? 4_500 : 1650 + (id % 5) * 219);
+    return () => window.clearTimeout(timer);
+  }, [walkingAllowed, id, move, x]);
 
   useEffect(() => {
     if (!currentTouch) return;
@@ -126,17 +130,20 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size }: {
 
   return (
     <motion.div className="creature-place" ref={place} style={{ x }}>
-      {currentTouch && <span className="creature-speech" role="status">{currentTouch.phrase}</span>}
+      {(cheering || currentTouch) && <span className="creature-speech" role="status">{cheering ?? currentTouch?.phrase}</span>}
       <motion.button
         type="button"
-        aria-label={`もちゃー ${id} をなでる`}
-        onClick={() => setTouch({
-          tick: ++touchTick.current,
-          phrase: phrases[Math.floor(Math.random() * phrases.length)],
-          generation: cancelTouch,
-        })}
+        aria-label={hidden ? "かくれているもちゃーを見つける" : `もちゃー ${id} をなでる`}
+        onClick={() => {
+          if (hidden) onReveal();
+          setTouch({
+            tick: ++touchTick.current,
+            phrase: hidden ? "みつかっちゃった！" : phrases[Math.floor(Math.random() * phrases.length)],
+            generation: cancelTouch,
+          });
+        }}
         disabled={paused}
-        className="creature-button"
+        className={hidden ? "creature-button creature-button--hidden" : "creature-button"}
         style={{ transformOrigin: "center bottom" }}
         animate={pose}
         transition={size !== undefined && !currentTouch && !paused && !reducedMotion
@@ -149,25 +156,63 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size }: {
   );
 }
 
-type Stack = { base: number; top: number; x: number; rise: number; scale: number };
+type Hideout = { phase: "hidden" | "scattering"; positions: Map<number, { x: number; y: number }> };
 
-export function PlayRoom({ autonomous, landscape, compact, cancelTouch }: {
+type Stack = { base: number; top: number; x: number; rise: number; scale: number; sneeze: boolean };
+
+export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populationCommand }: {
   autonomous: boolean;
   landscape: boolean;
   compact: boolean;
   cancelTouch: number;
+  populationCommand?: { delta: 1 | -1 };
 }) {
   const [ids, setIds] = useState([1]);
   const nextId = useRef(2);
   const floor = useRef<HTMLDivElement>(null);
   const [stack, setStack] = useState<Stack>();
   const reducedMotion = useReducedMotion();
-  const canChange = autonomous && !landscape;
+  const [cheering, setCheering] = useState<1 | -1>();
+  const atLimit = (cheering === 1 && ids.length === 5) || (cheering === -1 && ids.length === 1);
+  const handledCommand = useRef<typeof populationCommand>(undefined);
+  const canChange = autonomous && !landscape && !cheering;
+
+  useEffect(() => {
+    if (!populationCommand || landscape || handledCommand.current === populationCommand) return;
+    handledCommand.current = populationCommand;
+    setCheering(populationCommand.delta);
+    const timer = window.setTimeout(() => {
+      const newId = populationCommand.delta === 1 ? nextId.current++ : undefined;
+      setIds((current) => {
+        if (newId !== undefined) return current.length < 5 ? [...current, newId] : current;
+        return current.length > 1 ? current.slice(0, -1) : current;
+      });
+      setCheering(undefined);
+    }, 700);
+    return () => {
+      window.clearTimeout(timer);
+      setCheering(undefined);
+    };
+  }, [populationCommand, landscape]);
   const canResize = canChange && !compact && !reducedMotion;
   const canStack = canResize && ids.length > 1;
   const [resize, setResize] = useState<{ id: number; scale: number }>();
   const activeResize = canResize ? resize : undefined;
   const activeStack = canStack ? stack : undefined;
+  const cushion = useRef<HTMLSpanElement>(null);
+  const [hideout, setHideout] = useState<Hideout>();
+  const activeHideout = canResize ? hideout : undefined;
+
+  function scatter() {
+    setHideout((current) => current?.phase === "hidden" ? { ...current, phase: "scattering" } : current);
+  }
+
+  useEffect(() => {
+    if (!activeHideout) return;
+    const scattering = activeHideout.phase === "scattering";
+    const timer = window.setTimeout(scattering ? () => setHideout(undefined) : scatter, scattering ? 700 : 6_000);
+    return () => window.clearTimeout(timer);
+  }, [activeHideout]);
 
   useEffect(() => {
     if (!canStack) return;
@@ -177,7 +222,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch }: {
       const room = row?.closest(".play-room");
       const base = row?.querySelector(".creature-slot:nth-child(1) .creature-place");
       const top = row?.querySelector(".creature-slot:nth-child(2) .creature-place");
-      if (!room || !base || !top || row?.querySelector("[data-resizing]")) return;
+      if (!room || !base || !top || row?.querySelector("[data-resizing], [data-hideout]")) return;
 
       const a = base.getBoundingClientRect();
       const b = top.getBoundingClientRect();
@@ -185,7 +230,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch }: {
       const rise = Math.min(a.height * .72, headroom - b.height * .75);
       if (rise < a.height * .48) return;
       const scale = Math.min(1, (headroom - rise) / b.height);
-      setStack({ base: ids[0], top: ids[1], x: a.left + (a.width - b.width) / 2 - b.left, rise, scale });
+      setStack({ base: ids[0], top: ids[1], x: a.left + (a.width - b.width) / 2 - b.left, rise, scale, sneeze: Math.random() < .35 });
       landing = window.setTimeout(() => setStack(undefined), 2350);
     }
     const firstAttempt = window.setTimeout(tryStack, 3_000);
@@ -204,7 +249,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch }: {
     const timer = window.setInterval(() => {
       const row = floor.current;
       const room = row?.closest(".play-room");
-      if (!room || !row || row.querySelector("[data-stacking]")) return;
+      if (!room || !row || row.querySelector("[data-stacking], [data-hideout]")) return;
       const slots = Array.from(row.querySelectorAll<HTMLElement>("[data-creature-id]"));
       const slot = slots[Math.floor(Math.random() * slots.length)];
       const place = slot?.querySelector(".creature-place");
@@ -226,8 +271,35 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch }: {
   }, [canResize]);
 
   useEffect(() => {
+    if (!canResize) return;
+    const timer = window.setInterval(() => {
+      const row = floor.current;
+      const pillow = cushion.current?.getBoundingClientRect();
+      if (!row || !pillow || row.querySelector("[data-stacking], [data-resizing], [data-hideout]")) return;
+      const slots = Array.from(row.querySelectorAll<HTMLElement>("[data-creature-id]"));
+      const positions = new Map<number, { x: number; y: number }>();
+      slots.forEach((slot, index) => {
+        const creature = slot.querySelector(".creature-place")?.getBoundingClientRect();
+        if (!creature) return;
+        // Fan the antennae across the cushion while keeping everybody behind it.
+        const center = pillow.left + pillow.width * (.25 + .5 * (index + .5) / slots.length);
+        positions.set(Number(slot.dataset.creatureId), {
+          x: center - creature.left - creature.width / 2,
+          y: pillow.top - creature.top - creature.height * .15,
+        });
+      });
+      if (positions.size > 0) setHideout({ phase: "hidden", positions });
+    }, 18_000);
+    return () => {
+      window.clearInterval(timer);
+      setHideout(undefined);
+    };
+  }, [canResize]);
+
+  useEffect(() => {
     if (!canChange) return;
     const timer = window.setInterval(() => {
+      if (floor.current?.querySelector("[data-hideout]")) return;
       const chance = Math.random();
       if (chance >= 2 / 3) return;
       const add = chance < 1 / 3;
@@ -236,7 +308,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch }: {
         if (newId !== undefined) return current.length < 5 ? [...current, newId] : current;
         return current.length > 1 ? current.slice(0, -1) : current;
       });
-    }, 30_000);
+    }, 10_000);
     return () => window.clearInterval(timer);
   }, [canChange]);
 
@@ -254,31 +326,43 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch }: {
         </div>
       ) : <>
         <span className="garden-window" aria-hidden="true"><span /></span>
-        <span className="garden-cushion" aria-hidden="true" />
+        <span ref={cushion} className="garden-cushion" aria-hidden="true" />
         <div className="creature-floor" ref={floor}>
           <AnimatePresence initial={false}>
-            {ids.map((id) => (
-              <motion.div
-                className="creature-slot"
-                key={id}
-                data-creature-id={id}
-                data-resizing={id === activeResize?.id ? activeResize.scale > 1 ? "grow" : "shrink" : undefined}
-                initial={reducedMotion ? false : { opacity: 0 }}
-                data-stacking={id === activeStack?.top ? "top" : id === activeStack?.base ? "base" : undefined}
-                style={{ transformOrigin: "center bottom", zIndex: id === activeStack?.top ? 2 : id === activeStack?.base ? 1 : 0 }}
-                animate={id === activeStack?.top ? {
-                  opacity: 1,
-                  x: [0, activeStack.x, activeStack.x, activeStack.x, 0],
-                  y: [0, -activeStack.rise - 9, -activeStack.rise, -activeStack.rise, 0],
-                  rotate: [0, -8, 5, -3, 0],
-                  scale: [1, activeStack.scale, activeStack.scale, activeStack.scale, 1],
-                } : { opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
-                exit={{ opacity: 0 }}
-                transition={id === activeStack?.top ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: reducedMotion ? 0 : .25 }}
-              >
-                <Creature id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={autonomous && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
-              </motion.div>
-            ))}
+            {ids.map((id, index) => {
+              const hiding = activeHideout?.positions.get(id);
+              const scattering = hiding && activeHideout?.phase === "scattering";
+              return (
+                <motion.div
+                  className="creature-slot"
+                  key={id}
+                  data-creature-id={id}
+                  data-hideout={hiding ? activeHideout?.phase : undefined}
+                  data-resizing={id === activeResize?.id ? activeResize.scale > 1 ? "grow" : "shrink" : undefined}
+                  initial={reducedMotion ? false : { opacity: 0 }}
+                  data-stacking={id === activeStack?.top ? "top" : id === activeStack?.base ? "base" : undefined}
+                  style={{ transformOrigin: "center bottom", zIndex: id === activeStack?.top ? 2 : id === activeStack?.base ? 1 : 0 }}
+                  animate={scattering ? {
+                    opacity: 1, x: [null, 0], y: [null, -18 - (index % 3) * 6, 0], rotate: [0, index % 2 ? 9 : -9, 0], scale: 1,
+                  } : hiding ? {
+                    opacity: 1, x: hiding.x, y: hiding.y, rotate: 0, scale: 1,
+                  } : id === activeStack?.top ? {
+                    opacity: 1,
+                    x: [0, activeStack.x, activeStack.x, activeStack.sneeze ? 0 : activeStack.x, 0],
+                    y: [0, -activeStack.rise - 9, -activeStack.rise, activeStack.sneeze ? -16 : -activeStack.rise, 0],
+                    rotate: [0, -8, 5, activeStack.sneeze ? 18 : -3, 0],
+                    scale: [1, activeStack.scale, activeStack.scale, activeStack.scale, 1],
+                  } : id === activeStack?.base && activeStack.sneeze ? {
+                    opacity: 1, x: 0, y: [0, 0, 0, -14, 0], rotate: [0, 0, 0, -9, 0], scale: 1,
+                  } : { opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={scattering ? { duration: .65 } : id === activeStack?.top || (id === activeStack?.base && activeStack.sneeze) ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: reducedMotion ? 0 : .25 }}
+                >
+                  {id === activeStack?.base && activeStack.sneeze && <span className="creature-sneeze" aria-hidden="true">くしゅん！</span>}
+                  <Creature cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && !scattering} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
+                </motion.div>
+              );
+            })}
           </AnimatePresence>
         </div>
       </>}

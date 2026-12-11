@@ -48,6 +48,7 @@ export function Room() {
   const [problem, setProblem] = useState("");
   const [correction, setCorrection] = useState<string>();
   const [generation, setGeneration] = useState(0);
+  const [populationCommand, setPopulationCommand] = useState<{ delta: 1 | -1 }>();
   const life = useRef<AbortController | null>(null);
   const pending = useRef<Pending | null>(null);
   const waitTimer = useRef<number | undefined>(undefined);
@@ -158,7 +159,7 @@ export function Room() {
 
   useEffect(() => {
     if (timeline.current) timeline.current.scrollTop = timeline.current.scrollHeight;
-  }, [history]);
+  }, [history, waiting]);
 
   const unavailable = budgetCheckFailed || budget?.temporarilyUnavailable;
   const sendable = screen === "ready" && !landscape && online && budget && !budget.stopped
@@ -168,6 +169,17 @@ export function Room() {
     event.preventDefault();
     if (!sendable || pending.current || composition.current) return;
     const message = draft;
+    const command = message.trim();
+    const delta = command === "ふえて" || command === "増えて" ? 1
+      : command === "へって" || command === "減って" ? -1 : undefined;
+    if (delta !== undefined) {
+      setPopulationCommand({ delta });
+      setGeneration((value) => value + 1);
+      setDraft("");
+      setCorrection(undefined);
+      setProblem("");
+      return;
+    }
     let storage: Storage;
     let memory: ReturnType<typeof readMemory>;
     try {
@@ -254,7 +266,7 @@ export function Room() {
     <main className="room-screen">
       <header className="room-header"><h1>もちゃーのお部屋</h1><Logout /></header>
       <PlayRoom autonomous={!waiting && !afterReply && !focused} landscape={landscape}
-        compact={softwareKeyboard} cancelTouch={generation} />
+        compact={softwareKeyboard} cancelTouch={generation} populationCommand={populationCommand} />
       <div className="room-chat" hidden={landscape}>
         <div className="timeline" role="log" aria-label="会話履歴" ref={timeline}>
           {!visibleHistory && <p className="empty-chat">もちゃーに はなしかけてね。</p>}
