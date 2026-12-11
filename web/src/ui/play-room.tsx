@@ -46,7 +46,7 @@ function walkingBounds(element: HTMLElement, room: Element, offset: number) {
   };
 }
 
-function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidden, onReveal, cheering, sneezing }: {
+function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidden, onReveal, cheering, sneezing, found }: {
   id: number;
   autonomous: boolean;
   paused: boolean;
@@ -55,7 +55,8 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
   size?: number;
   hidden: boolean;
   cheering?: "もちゃっ！" | "もちゃ？";
-  onReveal: () => void;
+  onReveal: (id: number) => void;
+  found?: boolean;
   sneezing?: boolean;
 }) {
   const reducedMotion = useReducedMotion();
@@ -133,15 +134,18 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
   return (
     <motion.div className="creature-place" ref={place} style={{ x }}>
       {sneezing && <span className="creature-sneeze" aria-hidden="true">くしゅん！</span>}
-      {(cheering || currentTouch) && <span className="creature-speech" role="status">{cheering ?? currentTouch?.phrase}</span>}
+      {(found || cheering || currentTouch) && <span className="creature-speech" role="status">{found ? "みつかっちゃった！" : cheering ?? currentTouch?.phrase}</span>}
       <motion.button
         type="button"
         aria-label={hidden ? "かくれているもちゃーを見つける" : `もちゃー ${id} をなでる`}
         onClick={() => {
-          if (hidden) onReveal();
+          if (hidden) {
+            onReveal(id);
+            return;
+          }
           setTouch({
             tick: ++touchTick.current,
-            phrase: hidden ? "みつかっちゃった！" : phrases[Math.floor(Math.random() * phrases.length)],
+            phrase: phrases[Math.floor(Math.random() * phrases.length)],
             generation: cancelTouch,
           });
         }}
@@ -159,7 +163,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
   );
 }
 
-type Hideout = { phase: "hidden" | "scattering"; positions: Map<number, { x: number; y: number }> };
+type Hideout = { phase: "hidden" | "scattering"; foundId?: number; positions: Map<number, { x: number; y: number }> };
 
 type Stack = { base: number; top: number; x: number; rise: number; scale: number; sneeze: boolean };
 
@@ -206,8 +210,8 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
   const [hideout, setHideout] = useState<Hideout>();
   const activeHideout = canResize ? hideout : undefined;
 
-  function scatter() {
-    setHideout((current) => current?.phase === "hidden" ? { ...current, phase: "scattering" } : current);
+  function scatter(foundId?: number) {
+    setHideout((current) => current?.phase === "hidden" ? { ...current, phase: "scattering", foundId } : current);
   }
 
   useEffect(() => {
@@ -336,7 +340,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
           aria-label="クッションをタップして、もちゃーを見つける"
           aria-hidden={activeHideout?.phase !== "hidden"}
           disabled={activeHideout?.phase !== "hidden"}
-          onClick={scatter}
+          onClick={() => scatter(ids[0])}
         />
         <div className="creature-floor" ref={floor}>
           <AnimatePresence initial={false}>
@@ -369,7 +373,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
                   exit={{ opacity: 0 }}
                   transition={scattering ? { duration: .65 } : id === activeStack?.top || (id === activeStack?.base && activeStack.sneeze) ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: reducedMotion ? 0 : .25 }}
                 >
-                  <Creature sneezing={id === activeStack?.base && activeStack.sneeze} cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && !scattering} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
+                  <Creature found={scattering && id === activeHideout?.foundId} sneezing={id === activeStack?.base && activeStack.sneeze} cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && !scattering} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
                 </motion.div>
               );
             })}

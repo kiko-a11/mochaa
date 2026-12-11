@@ -212,6 +212,7 @@ test("creatures nap independently, hide together and scatter when found", async 
   await expect(hidden).toHaveCount(2);
   const cushion = page.getByRole("button", { name: /クッションをタップ/ });
   await cushion.click();
+  await expect(page.getByText("みつかっちゃった！")).toBeVisible();
   await expect(hidden).toHaveCount(0);
   await expect(page.locator('[data-hideout="scattering"]')).toHaveCount(2);
   await page.clock.fastForward(701);
