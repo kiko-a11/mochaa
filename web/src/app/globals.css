@@ -97,7 +97,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .creature-slot { display: grid; place-items: center; grid-template-columns: minmax(0, 1fr); flex: 0 1 calc(var(--display-size) + 1.25rem); min-width: 0; }
 .creature-place { display: grid; place-items: center; position: relative; width: var(--display-size); aspect-ratio: 1; }
 .creature-speech { z-index: 1; white-space: nowrap; position: absolute; bottom: calc(100% + 3px); background: white; border: 1px solid var(--line); padding: .12rem .32rem; border-radius: .6rem; font-size: .7rem; pointer-events: none; }
-.creature-button { position: relative; width: 100%; height: 100%; border-radius: 48% 51% 45% 46%; }
+.creature-button { position: relative; width: 100%; height: 100%; touch-action: none; border-radius: 48% 51% 45% 46%; }
 /* The supplied sheet is 8 columns by 11 rows, with 192 × 208 px per frame. */
 .creature-face {
   position: absolute;
@@ -152,6 +152,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .creature-face--happy { background-position: calc(500% / 7) 70%; }
 @keyframes mochaa-stretch { from { background-position-x: 0%; } to { background-position-x: calc(500% / 7); } }
 @keyframes mochaa-hop { from { background-position-x: 0%; } to { background-position-x: calc(400% / 7); } }
+.creature-face--wink { background-position: calc(300% / 7) 0%; }
+.creature-face--determined { background-position: calc(300% / 7) 70%; }
+.creature-speech--scene { bottom: 87%; font-weight: 750; }
 .creature-face--surprised { background-position-y: 90%; }
 .creature-mouth {
   position: absolute;

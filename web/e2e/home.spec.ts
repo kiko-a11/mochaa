@@ -179,17 +179,39 @@ test("two creatures briefly stack during play", async ({ page }) => {
 });
 
 
+test("the upper creature stands facing forward before climbing down", async ({ page }) => {
+  await page.clock.install();
+  await mockRoom(page);
+  await expect(page.locator(".creature-slot")).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => 0.1; });
+  await page.clock.fastForward(10_001);
+  await expect(page.locator(".creature-slot")).toHaveCount(2);
+  await page.evaluate(() => { Math.random = () => 0.99; });
+  await page.clock.fastForward(3_001);
+  const upper = page.locator('[data-stacking="top"]');
+  await expect(upper.locator(".creature-face--jump")).toBeVisible();
+  await page.clock.fastForward(900);
+  await expect(upper.locator(".creature-face--still")).toBeVisible();
+  await page.clock.fastForward(1_550);
+  await expect(upper.locator(".creature-face--still")).toBeVisible();
+  await page.clock.fastForward(400);
+  await expect(upper.locator(".creature-face--jump")).toBeVisible();
+  await page.clock.fastForward(800);
+  await expect(upper).toHaveCount(0);
+});
+
 test("a creature changes size briefly every 30 seconds", async ({ page }) => {
   await page.clock.install();
   await mockRoom(page);
   await expect(page.locator(".creature-slot")).toHaveCount(1);
-  await page.evaluate(() => { Math.random = () => 0.8; });
-  await page.clock.fastForward(18_100);
-  await page.clock.fastForward(6_100);
-  await page.clock.fastForward(4_800);
+  await page.evaluate(() => { Math.random = () => 0.99; });
+  await page.clock.fastForward(27_050);
+  await page.clock.fastForward(2_300);
+  await page.clock.fastForward(350);
   await expect(page.locator("[data-resizing]")).toHaveCount(0);
   await page.clock.fastForward(1_001);
   await expect(page.locator('[data-resizing="shrink"]')).toBeVisible();
+  await expect(page.locator("[data-hideout]")).toHaveCount(0);
   await page.clock.fastForward(1_851);
   await expect(page.locator("[data-resizing]")).toHaveCount(0);
 });
@@ -205,16 +227,27 @@ test("creatures nap independently, hide together and scatter when found", async 
   await page.clock.fastForward(8_000);
   await expect(page.locator(".creature-slot")).toHaveCount(2);
   await page.evaluate(() => { Math.random = () => 0.99; });
-  await page.clock.fastForward(3_100);
-  await page.clock.fastForward(2_500);
-  await page.clock.fastForward(2_500);
+  for (const elapsed of [3_100, 3_600, 5_500, 3_600, 1_250, 2_750]) {
+    await page.clock.fastForward(elapsed);
+  }
+  await page.getByRole("button", { name: "もちゃー 1 をなでる" }).press("Enter");
+  await expect(page.locator("[data-playing]")).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => 0.1; });
+  await page.clock.fastForward(350);
+  await page.evaluate(() => { Math.random = () => 0.99; });
+  await expect(page.locator("[data-hideout]")).toHaveCount(0);
+  await page.clock.fastForward(1_850);
+  await page.clock.fastForward(180);
+  await expect(page.locator('[data-hideout="gathering"]')).toHaveCount(2);
+  await expect(page.locator(".creature-button--hidden")).toHaveCount(0);
+  await page.clock.fastForward(550);
   const hidden = page.getByRole("button", { name: "かくれているもちゃーを見つける" });
   await expect(hidden).toHaveCount(2);
   const cushion = page.getByRole("button", { name: /クッションをタップ/ });
   await cushion.click();
   await expect(page.getByText("みつかっちゃった！")).toBeVisible();
   await expect(hidden).toHaveCount(0);
-  await expect(page.locator('[data-hideout="scattering"]')).toHaveCount(2);
+  await expect(page.locator('[data-hideout="scattering"] .creature-face--jump')).toHaveCount(2);
   await page.clock.fastForward(701);
   await expect(page.locator("[data-hideout]")).toHaveCount(0);
 });
@@ -250,4 +283,52 @@ test("population commands are local and every creature responds within the limit
   await expect(page.getByText("もちゃっ！", { exact: true })).toHaveCount(5);
   await expect(creatures).toHaveCount(4);
   expect(chatCalls).toBe(0);
+});
+
+
+test("petting attracts a friend and three quick taps tickle a creature", async ({ page }) => {
+  await mockRoom(page);
+  await page.getByRole("textbox", { name: "メッセージ" }).fill("ふえて");
+  await page.getByRole("button", { name: "送信" }).click();
+  await expect(page.locator(".creature-slot")).toHaveCount(2);
+  const creature = page.getByRole("button", { name: "もちゃー 1 をなでる" });
+  await expect(creature).toBeVisible();
+  const rect = await creature.boundingBox();
+  if (!rect) throw new Error("Creature not visible");
+  await page.mouse.move(rect.x + rect.width * .3, rect.y + rect.height * .5);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width * .75, rect.y + rect.height * .5, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByText("なでなで うれしい！")).toBeVisible();
+  await expect(page.locator('[data-creature-id="2"][data-scene="join"]')).toHaveCount(1);
+  const current = await creature.boundingBox();
+  if (!current) throw new Error("Creature not visible");
+  await page.mouse.click(current.x + current.width / 2, current.y + current.height / 2, { clickCount: 3 });
+  await expect(page.getByText("きゃははっ！")).toBeVisible();
+});
+
+
+test("nuzzling changes the approach face to a wink and shows a cue", async ({ page }) => {
+  await page.clock.install();
+  await mockRoom(page);
+  await page.evaluate(() => { Math.random = () => .99; });
+  await page.getByRole("textbox", { name: "メッセージ" }).fill("ふえて");
+  await page.getByRole("button", { name: "送信" }).click();
+  await expect(page.getByText("もちゃっ！", { exact: true })).toHaveCount(1);
+  await page.clock.fastForward(750);
+  await expect(page.locator(".creature-slot")).toHaveCount(2);
+  await page.clock.fastForward(3_100);
+  await expect(page.locator('[data-stacking="top"]')).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => .03; });
+  await page.clock.fastForward(2_050);
+  await expect(page.locator("[data-scene]")).toHaveCount(0);
+  await page.clock.fastForward(1_450);
+  await expect(page.locator("[data-stacking]")).toHaveCount(0);
+  await page.clock.fastForward(300);
+  const friends = page.locator('[data-scene="nuzzle"]');
+  await expect(friends).toHaveCount(2);
+  await expect(friends.locator(".creature-face--wink")).toHaveCount(0);
+  await page.clock.fastForward(610);
+  await expect(friends.locator(".creature-face--wink")).toHaveCount(2);
+  await expect(friends.getByText("すりすり〜")).toBeVisible();
 });
