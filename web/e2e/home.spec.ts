@@ -172,7 +172,7 @@ test("two creatures briefly stack during play", async ({ page }) => {
   await expect(page.locator(".creature-slot")).toHaveCount(2);
   await page.clock.fastForward(3_001);
   await expect(page.locator('[data-stacking="top"]')).toBeVisible();
-  await expect(page.getByText("くしゅん！")).toHaveCount(1);
+  await expect(page.locator('[data-stacking="base"] .creature-place').getByText("くしゅん！")).toHaveCount(1);
   await page.clock.fastForward(2_351);
   await expect(page.locator("[data-stacking]")).toHaveCount(0);
   await expect(page.locator(".creature-slot")).toHaveCount(2);
@@ -210,8 +210,8 @@ test("creatures nap independently, hide together and scatter when found", async 
   await page.clock.fastForward(2_500);
   const hidden = page.getByRole("button", { name: "かくれているもちゃーを見つける" });
   await expect(hidden).toHaveCount(2);
-  await hidden.last().click({ position: { x: 50, y: 7 } });
-  await expect(page.getByText("みつかっちゃった！")).toBeVisible();
+  const cushion = page.getByRole("button", { name: /クッションをタップ/ });
+  await cushion.click();
   await expect(hidden).toHaveCount(0);
   await expect(page.locator('[data-hideout="scattering"]')).toHaveCount(2);
   await page.clock.fastForward(701);

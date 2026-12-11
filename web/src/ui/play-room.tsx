@@ -46,7 +46,7 @@ function walkingBounds(element: HTMLElement, room: Element, offset: number) {
   };
 }
 
-function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidden, onReveal, cheering }: {
+function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidden, onReveal, cheering, sneezing }: {
   id: number;
   autonomous: boolean;
   paused: boolean;
@@ -56,6 +56,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
   hidden: boolean;
   cheering?: "もちゃっ！" | "もちゃ？";
   onReveal: () => void;
+  sneezing?: boolean;
 }) {
   const reducedMotion = useReducedMotion();
   const [move, setMove] = useState<{ action: Action; target?: number; sequence: number }>({ action: "idle", sequence: 0 });
@@ -96,6 +97,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
       const element = place.current;
       const room = element?.closest(".play-room");
       let action = actions[Math.floor(Math.random() * actions.length)];
+      if (action === "roll" && Math.random() >= .25) action = "idle";
       let target: number | undefined;
       if (element && room && (action === "left" || action === "right")) {
         const current = x.get();
@@ -130,6 +132,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
 
   return (
     <motion.div className="creature-place" ref={place} style={{ x }}>
+      {sneezing && <span className="creature-sneeze" aria-hidden="true">くしゅん！</span>}
       {(cheering || currentTouch) && <span className="creature-speech" role="status">{cheering ?? currentTouch?.phrase}</span>}
       <motion.button
         type="button"
@@ -199,7 +202,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
   const [resize, setResize] = useState<{ id: number; scale: number }>();
   const activeResize = canResize ? resize : undefined;
   const activeStack = canStack ? stack : undefined;
-  const cushion = useRef<HTMLSpanElement>(null);
+  const cushion = useRef<HTMLButtonElement>(null);
   const [hideout, setHideout] = useState<Hideout>();
   const activeHideout = canResize ? hideout : undefined;
 
@@ -326,7 +329,15 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
         </div>
       ) : <>
         <span className="garden-window" aria-hidden="true"><span /></span>
-        <span ref={cushion} className="garden-cushion" aria-hidden="true" />
+        <button
+          type="button"
+          ref={cushion}
+          className="garden-cushion"
+          aria-label="クッションをタップして、もちゃーを見つける"
+          aria-hidden={activeHideout?.phase !== "hidden"}
+          disabled={activeHideout?.phase !== "hidden"}
+          onClick={scatter}
+        />
         <div className="creature-floor" ref={floor}>
           <AnimatePresence initial={false}>
             {ids.map((id, index) => {
@@ -358,8 +369,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
                   exit={{ opacity: 0 }}
                   transition={scattering ? { duration: .65 } : id === activeStack?.top || (id === activeStack?.base && activeStack.sneeze) ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: reducedMotion ? 0 : .25 }}
                 >
-                  {id === activeStack?.base && activeStack.sneeze && <span className="creature-sneeze" aria-hidden="true">くしゅん！</span>}
-                  <Creature cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && !scattering} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
+                  <Creature sneezing={id === activeStack?.base && activeStack.sneeze} cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && !scattering} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
                 </motion.div>
               );
             })}
