@@ -48,7 +48,7 @@ function walkingBounds(element: HTMLElement, room: Element, offset: number) {
   };
 }
 
-function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidden, onReveal, cheering, sneezing, found, scenePart, onPet, jumping }: {
+function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidden, onReveal, cheering, sneezing, found, scenePart, onPet, jumping, posing }: {
   id: number;
   autonomous: boolean;
   paused: boolean;
@@ -61,6 +61,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
   found?: boolean;
   scenePart?: Part;
   jumping?: boolean;
+  posing?: boolean;
   onPet: (id: number) => void;
   sneezing?: boolean;
 }) {
@@ -165,6 +166,7 @@ function Creature({ id, autonomous, paused, cancelTouch, rosterSize, size, hidde
   const playing = !!currentTouch || (walkingAllowed && ["roll", "stretch", "jump"].includes(move.action));
   return (
     <motion.div className="creature-place" ref={place} style={{ x }} data-playing={playing || undefined}>
+      {posing && <span className="pose-sparkle" aria-hidden="true">✦</span>}
       {sneezing && <span className="creature-sneeze" aria-hidden="true">くしゅん！</span>}
       {speech && <span className={`creature-speech${cue && speech === cue.line ? " creature-speech--scene" : ""}`} role="status">{speech}</span>}
       <motion.button
@@ -211,17 +213,19 @@ type Hideout = { phase: "gathering" | "hidden" | "scattering"; foundId?: number;
 type Stack = { base: number; top: number; x: number; rise: number; scale: number; sneeze: boolean };
 
 const groupGames = ["nuzzle", "chase", "cushion"] as const;
-type Game = (typeof groupGames)[number] | "join" | "bump";
+type Game = (typeof groupGames)[number] | "join" | "bump" | "pose";
 type Part = {
   x: number[];
   y: number[];
   rotate: number[];
   face: Expression;
+  scale?: number[];
+  originX?: number;
   cue?: { at: number; face: Expression; line?: string };
 };
 type Scene = { game: Game; parts: Map<number, Part> };
 
-function buildScene(game: Game, room: DOMRect, pillow: DOMRect, creatures: { id: number; rect: DOMRect }[], petId?: number): Scene {
+function buildScene(game: Game, room: DOMRect, pillow: DOMRect, creatures: { id: number; rect: DOMRect; slotLeft: number }[], petId?: number): Scene {
   const parts = new Map<number, Part>();
   const first = creatures[0].rect;
   const centerOf = (rect: DOMRect) => rect.left + rect.width / 2;
@@ -231,7 +235,7 @@ function buildScene(game: Game, room: DOMRect, pillow: DOMRect, creatures: { id:
   const participants = game === "bump" ? creatures.slice(0, 1)
     : game === "nuzzle" ? creatures.slice(0, 2) : creatures;
 
-  participants.forEach(({ id, rect }, index) => {
+  participants.forEach(({ id, rect, slotLeft }, index) => {
     if (game === "join" && (!petTarget || id === petId)) return;
     const origin = centerOf(rect);
     const min = room.left + rect.width / 2 + 9;
@@ -241,7 +245,19 @@ function buildScene(game: Game, room: DOMRect, pillow: DOMRect, creatures: { id:
     const approach = index % 2 ? 1 : -1;
     const width = rect.width;
     let part: Part;
-    if (game === "nuzzle") {
+    if (game === "pose") {
+      const spacing = (room.width - 12) / 5;
+      const target = room.left + 6 + spacing * (index + .5) - origin;
+      const fit = Math.min(1, spacing * .94 / width);
+      const tilt = [-13, 10, 0, -10, 13][index];
+      const faces: Expression[] = ["wink", "happy", "determined", "surprised", "still"];
+      part = {
+        x: [0, target, target, target, 0],
+        y: [0, 0, -[0, 8, 14, 5, 0][index], -[0, 8, 14, 5, 0][index], 0],
+        rotate: [0, 0, tilt, tilt, 0], scale: [1, fit, fit, fit, 1],
+        face: "still", originX: origin - slotLeft, cue: { at: 420, face: faces[index] },
+      };
+    } else if (game === "nuzzle") {
       const near = offset(center + approach * width * .23);
       part = { x: [0, near, near - approach * 6, near, 0], y: [0, 0, 0, 0, 0],
         rotate: [0, 0, -approach * 18, approach * 5, 0], face: walk(near),
@@ -272,12 +288,13 @@ function buildScene(game: Game, room: DOMRect, pillow: DOMRect, creatures: { id:
   return { game, parts };
 }
 
-export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populationCommand }: {
+export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populationCommand, poseCommand }: {
   autonomous: boolean;
   landscape: boolean;
   compact: boolean;
   cancelTouch: number;
   populationCommand?: { delta: 1 | -1 };
+  poseCommand?: number;
 }) {
   const [ids, setIds] = useState([1]);
   const nextId = useRef(2);
@@ -317,20 +334,44 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
   const hideQueued = useRef(false);
   const activeHideout = canResize ? hideout : undefined;
   const [scene, setScene] = useState<Scene>();
-  const activeScene = canResize ? scene : undefined;
+  const activeScene = !landscape && (canResize || scene?.game === "pose") ? scene : undefined;
+  const handledPose = useRef(0);
+  const fullTeam = ids.length === 5;
+
+  useEffect(() => {
+    if (!poseCommand || handledPose.current === poseCommand) return;
+    if (!fullTeam || landscape) {
+      handledPose.current = poseCommand;
+      return;
+    }
+    const request = poseCommand;
+    let retry: number | undefined;
+    function tryPose() {
+      const next = readScene("pose");
+      if (!next) {
+        retry = window.setTimeout(tryPose, 150);
+        return;
+      }
+      handledPose.current = request;
+      setScene(next);
+    }
+    retry = window.setTimeout(tryPose, 0);
+    return () => window.clearTimeout(retry);
+  }, [poseCommand, fullTeam, landscape]);
   const hasFriends = ids.length > 1;
 
   useEffect(() => {
-    if (!activeScene) return;
+    if (!scene) return;
     const timer = window.setTimeout(() => setScene(undefined), 2200);
     return () => window.clearTimeout(timer);
-  }, [activeScene]);
+  }, [scene]);
 
   useEffect(() => {
     if (!canResize) return;
     let timer: number;
     function play() {
-      const game = hasFriends ? groupGames[Math.floor(Math.random() * groupGames.length)] : "bump";
+      const games = fullTeam ? [...groupGames, "pose" as const] : groupGames;
+      const game = hasFriends ? games[Math.floor(Math.random() * games.length)] : "bump";
       const next = readScene(game);
       if (next) {
         setScene(next);
@@ -340,9 +381,9 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
     timer = window.setTimeout(play, hasFriends ? 5_000 : 27_000);
     return () => {
       window.clearTimeout(timer);
-      setScene(undefined);
+      setScene((current) => current?.game === "pose" ? current : undefined);
     };
-  }, [canResize, hasFriends]);
+  }, [canResize, hasFriends, fullTeam]);
 
   function readScene(game: Game, petId?: number) {
     const row = floor.current;
@@ -352,9 +393,9 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
       || row.querySelector("[data-stacking], [data-resizing], [data-hideout], [data-scene]")) return;
     const creatures = Array.from(row.querySelectorAll<HTMLElement>("[data-creature-id]")).flatMap((slot) => {
       const rect = slot.querySelector(".creature-place")?.getBoundingClientRect();
-      return rect ? [{ id: Number(slot.dataset.creatureId), rect }] : [];
+      return rect ? [{ id: Number(slot.dataset.creatureId), rect, slotLeft: slot.getBoundingClientRect().left }] : [];
     });
-    if (creatures.length < (game === "bump" ? 1 : 2)) return;
+    if (game === "pose" ? creatures.length !== 5 : creatures.length < (game === "bump" ? 1 : 2)) return;
     return buildScene(game, room, pillow, creatures, petId);
   }
 
@@ -543,8 +584,10 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
                   data-resizing={id === activeResize?.id ? activeResize.scale > 1 ? "grow" : "shrink" : undefined}
                   initial={reducedMotion ? false : { opacity: 0 }}
                   data-stacking={id === activeStack?.top ? "top" : id === activeStack?.base ? "base" : undefined}
-                  style={{ transformOrigin: "center bottom", zIndex: id === activeStack?.top ? 2 : id === activeStack?.base ? 1 : 0 }}
-                  animate={part ? { opacity: 1, x: part.x, y: part.y, rotate: part.rotate, scale: 1 } : scattering ? {
+                  style={{ transformOrigin: part?.originX === undefined ? "center bottom" : `${part.originX}px bottom`, zIndex: id === activeStack?.top ? 2 : id === activeStack?.base ? 1 : 0 }}
+                  animate={part ? (reducedMotion
+                    ? { opacity: 1, x: part.x[2], y: part.y[2], rotate: part.rotate[2], scale: part.scale?.[2] ?? 1 }
+                    : { opacity: 1, x: part.x, y: part.y, rotate: part.rotate, scale: part.scale ?? 1 }) : scattering ? {
                     opacity: 1, x: [null, 0], y: [null, -18 - (index % 3) * 6, 0], rotate: [0, index % 2 ? 9 : -9, 0], scale: 1,
                   } : hiding ? {
                     opacity: 1, x: hiding.x, y: hiding.y, rotate: 0, scale: 1,
@@ -558,9 +601,9 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
                     opacity: 1, x: 0, y: [0, 0, 0, -14, 0], rotate: [0, 0, 0, -9, 0], scale: 1,
                   } : { opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={part ? { duration: 2.1, times: [0, .29, .53, .76, 1] } : gathering ? { duration: .45, ease: "easeInOut" } : scattering ? { duration: .65 } : id === activeStack?.top && !activeStack.sneeze ? { duration: 3.4, times: [0, .16, .25, .8, 1] } : id === activeStack?.top || (id === activeStack?.base && activeStack.sneeze) ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: reducedMotion ? 0 : .25 }}
+                  transition={reducedMotion ? { duration: 0 } : part ? (activeScene?.game === "pose" ? { duration: 2.1, times: [0, .16, .26, .8, 1] } : { duration: 2.1, times: [0, .29, .53, .76, 1] }) : gathering ? { duration: .45, ease: "easeInOut" } : scattering ? { duration: .65 } : id === activeStack?.top && !activeStack.sneeze ? { duration: 3.4, times: [0, .16, .25, .8, 1] } : id === activeStack?.top || (id === activeStack?.base && activeStack.sneeze) ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: .25 }}
                 >
-                  <Creature jumping={!!scattering || (id === activeStack?.top && stackJumping)} onPet={gatherForPet} scenePart={part} found={scattering && id === activeHideout?.foundId} sneezing={id === activeStack?.base && activeStack.sneeze} cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && activeHideout?.phase === "hidden"} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !part && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
+                  <Creature posing={!!part && activeScene?.game === "pose"} jumping={!!scattering || (id === activeStack?.top && stackJumping)} onPet={gatherForPet} scenePart={part} found={scattering && id === activeHideout?.foundId} sneezing={id === activeStack?.base && activeStack.sneeze} cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && activeHideout?.phase === "hidden"} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !part && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
                 </motion.div>
               );
             })}

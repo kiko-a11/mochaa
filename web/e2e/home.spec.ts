@@ -282,6 +282,12 @@ test("population commands are local and every creature responds within the limit
   await command("減って");
   await expect(page.getByText("もちゃっ！", { exact: true })).toHaveCount(5);
   await expect(creatures).toHaveCount(4);
+  await command("ぽーず");
+  await expect(page.locator('[data-scene="pose"]')).toHaveCount(0);
+  await command("ふえて");
+  await expect(creatures).toHaveCount(5);
+  await command("ポーズして");
+  await expect(page.locator('[data-scene="pose"] .pose-sparkle')).toHaveCount(5);
   expect(chatCalls).toBe(0);
 });
 
