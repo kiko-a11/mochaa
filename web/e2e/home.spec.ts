@@ -314,7 +314,7 @@ test("petting attracts a friend and three quick taps tickle a creature", async (
 });
 
 
-test("nuzzling changes the approach face to a wink and shows a cue", async ({ page }) => {
+async function startGroupPlay(page: Page, selection: number) {
   await page.clock.install();
   await mockRoom(page);
   await page.evaluate(() => { Math.random = () => .99; });
@@ -325,16 +325,41 @@ test("nuzzling changes the approach face to a wink and shows a cue", async ({ pa
   await expect(page.locator(".creature-slot")).toHaveCount(2);
   await page.clock.fastForward(3_100);
   await expect(page.locator('[data-stacking="top"]')).toHaveCount(1);
-  await page.evaluate(() => { Math.random = () => .03; });
+  await page.evaluate((value) => { Math.random = () => value; }, selection);
   await page.clock.fastForward(2_050);
   await expect(page.locator("[data-scene]")).toHaveCount(0);
   await page.clock.fastForward(1_450);
   await expect(page.locator("[data-stacking]")).toHaveCount(0);
   await page.clock.fastForward(300);
+}
+
+test("nuzzling changes the approach face to a wink and shows a cue", async ({ page }) => {
+  await startGroupPlay(page, .03);
   const friends = page.locator('[data-scene="nuzzle"]');
   await expect(friends).toHaveCount(2);
   await expect(friends.locator(".creature-face--wink")).toHaveCount(0);
   await page.clock.fastForward(610);
   await expect(friends.locator(".creature-face--wink")).toHaveCount(2);
   await expect(friends.getByText("すりすり〜")).toBeVisible();
+});
+
+test("all creatures turn their backs to watch a bird at the window", async ({ page }) => {
+  await startGroupPlay(page, .9);
+  await expect(page.locator(".garden-window .garden-bird")).toHaveCount(1);
+  await page.clock.fastForward(610);
+  await expect(page.locator('[data-scene="bird"] .creature-face--back')).toHaveCount(2);
+});
+
+
+test("a single creature can watch the bird at the window", async ({ page }) => {
+  await page.clock.install();
+  await mockRoom(page);
+  await expect(page.locator(".creature-slot")).toHaveCount(1);
+  await page.evaluate(() => { Math.random = () => .9; });
+  await page.clock.fastForward(26_500);
+  await page.evaluate(() => { Math.random = () => .2; });
+  await page.clock.fastForward(600);
+  await expect(page.locator(".garden-window .garden-bird")).toHaveCount(1);
+  await page.clock.fastForward(610);
+  await expect(page.locator('[data-scene="bird"] .creature-face--back')).toHaveCount(1);
 });

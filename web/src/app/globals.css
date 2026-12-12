@@ -64,6 +64,41 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .garden-window::after, .garden-window::before { content: ""; position: absolute; background: #fffdf3; }
 .garden-window::after { top: 0; bottom: 0; width: .24rem; left: calc(50% - .12rem); }
 .garden-window::before { left: 0; right: 0; height: .24rem; top: calc(50% - .12rem); }
+.garden-bird {
+  position: absolute;
+  width: 34%;
+  height: 27%;
+  top: 34%;
+  left: 34%;
+  border-radius: 60% 45% 50% 45%;
+  background: radial-gradient(circle at 72% 28%, #352821 0 7%, transparent 8%), linear-gradient(#6ea4d9 52%, #bddcf3 53%);
+  box-shadow: inset -.25rem -.12rem #497bb84d;
+  animation: garden-bird-visit 3.2s ease-in-out both;
+}
+.garden-bird::before {
+  content: "";
+  position: absolute;
+  right: -22%;
+  top: 31%;
+  border: .2rem solid transparent;
+  border-left: .42rem solid #e99e46;
+  border-right: 0;
+}
+.garden-bird::after {
+  content: "";
+  position: absolute;
+  left: 12%;
+  top: 42%;
+  width: 55%;
+  height: 44%;
+  border-radius: 75% 35% 60% 40%;
+  background: #4f82bd;
+}
+@keyframes garden-bird-visit {
+  0% { transform: translate(-64%, -50%) rotate(10deg); opacity: 0; }
+  18%, 82% { transform: translate(0); opacity: 1; }
+  100% { transform: translate(75%, -65%) rotate(-16deg); opacity: 0; }
+}
 .garden-cushion {
   position: absolute;
   right: 7%;
@@ -174,6 +209,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .creature-face--happy { background-position: calc(500% / 7) 70%; }
 @keyframes mochaa-stretch { from { background-position-x: 0%; } to { background-position-x: calc(500% / 7); } }
 @keyframes mochaa-hop { from { background-position-x: 0%; } to { background-position-x: calc(400% / 7); } }
+.creature-face--back { background: url("/mochaa/back.png") no-repeat center / contain; }
 .creature-face--wink { background-position: calc(300% / 7) 0%; }
 .creature-face--determined { background-position: calc(300% / 7) 70%; }
 .creature-speech--scene { bottom: 87%; font-weight: 750; }

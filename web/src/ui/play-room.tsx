@@ -19,7 +19,7 @@ const poses = {
 };
 
 type Action = (typeof actions)[number];
-type Expression = Action | "still" | "happy" | "surprised" | "wink" | "determined";
+type Expression = Action | "still" | "happy" | "surprised" | "wink" | "determined" | "back";
 
 export function CreatureFace({ expression = "still" }: { expression?: Expression }) {
   return (
@@ -212,7 +212,7 @@ type Hideout = { phase: "gathering" | "hidden" | "scattering"; foundId?: number;
 
 type Stack = { base: number; top: number; x: number; rise: number; scale: number; sneeze: boolean };
 
-const groupGames = ["nuzzle", "chase", "cushion"] as const;
+const groupGames = ["nuzzle", "chase", "cushion", "bird"] as const;
 type Game = (typeof groupGames)[number] | "join" | "bump" | "pose";
 type Part = {
   x: number[];
@@ -245,7 +245,16 @@ function buildScene(game: Game, room: DOMRect, pillow: DOMRect, creatures: { id:
     const approach = index % 2 ? 1 : -1;
     const width = rect.width;
     let part: Part;
-    if (game === "pose") {
+    if (game === "bird") {
+      const spacing = Math.min(width * .4, room.width / 7);
+      const halfRow = (participants.length - 1) / 2 * spacing;
+      const rowCenter = Math.max(min + halfRow, Math.min(max - halfRow, centerOf(pillow)));
+      const seat = offset(rowCenter + index * spacing - halfRow);
+      part = {
+        x: [0, seat, seat, seat, 0], y: [0, 0, -5, -5, 0],
+        rotate: [0, 0, 0, 0, 0], face: walk(seat), cue: { at: 580, face: "back" },
+      };
+    } else if (game === "pose") {
       const spacing = (room.width - 12) / 5;
       const target = room.left + 6 + spacing * (index + .5) - origin;
       const fit = Math.min(1, spacing * .94 / width);
@@ -330,6 +339,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
   const activeResize = canResize ? resize : undefined;
   const activeStack = canStack ? stack : undefined;
   const cushion = useRef<HTMLButtonElement>(null);
+  const gardenWindow = useRef<HTMLSpanElement>(null);
   const [hideout, setHideout] = useState<Hideout>();
   const hideQueued = useRef(false);
   const activeHideout = canResize ? hideout : undefined;
@@ -362,7 +372,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
 
   useEffect(() => {
     if (!scene) return;
-    const timer = window.setTimeout(() => setScene(undefined), 2200);
+    const timer = window.setTimeout(() => setScene(undefined), scene.game === "bird" ? 3300 : 2200);
     return () => window.clearTimeout(timer);
   }, [scene]);
 
@@ -371,7 +381,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
     let timer: number;
     function play() {
       const games = fullTeam ? [...groupGames, "pose" as const] : groupGames;
-      const game = hasFriends ? games[Math.floor(Math.random() * games.length)] : "bump";
+      const game = hasFriends ? games[Math.floor(Math.random() * games.length)] : Math.random() < .5 ? "bird" : "bump";
       const next = readScene(game);
       if (next) {
         setScene(next);
@@ -388,15 +398,15 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
   function readScene(game: Game, petId?: number) {
     const row = floor.current;
     const room = row?.closest(".play-room")?.getBoundingClientRect();
-    const pillow = cushion.current?.getBoundingClientRect();
-    if (hideQueued.current || !row || !room || !pillow
+    const target = (game === "bird" ? gardenWindow.current : cushion.current)?.getBoundingClientRect();
+    if (hideQueued.current || !row || !room || !target
       || row.querySelector("[data-stacking], [data-resizing], [data-hideout], [data-scene]")) return;
     const creatures = Array.from(row.querySelectorAll<HTMLElement>("[data-creature-id]")).flatMap((slot) => {
       const rect = slot.querySelector(".creature-place")?.getBoundingClientRect();
       return rect ? [{ id: Number(slot.dataset.creatureId), rect, slotLeft: slot.getBoundingClientRect().left }] : [];
     });
-    if (game === "pose" ? creatures.length !== 5 : creatures.length < (game === "bump" ? 1 : 2)) return;
-    return buildScene(game, room, pillow, creatures, petId);
+    if (game === "pose" ? creatures.length !== 5 : creatures.length < (game === "bump" || game === "bird" ? 1 : 2)) return;
+    return buildScene(game, room, target, creatures, petId);
   }
 
   function gatherForPet(id: number) {
@@ -557,7 +567,9 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
           ><CreatureFace expression="surprised" /></motion.span>
         </div>
       ) : <>
-        <span className="garden-window" aria-hidden="true"><span /></span>
+        <span ref={gardenWindow} className="garden-window" aria-hidden="true">
+          {activeScene?.game === "bird" && <span className="garden-bird" />}
+        </span>
         <button
           type="button"
           ref={cushion}
@@ -601,7 +613,7 @@ export function PlayRoom({ autonomous, landscape, compact, cancelTouch, populati
                     opacity: 1, x: 0, y: [0, 0, 0, -14, 0], rotate: [0, 0, 0, -9, 0], scale: 1,
                   } : { opacity: 1, x: 0, y: 0, rotate: 0, scale: 1 }}
                   exit={{ opacity: 0 }}
-                  transition={reducedMotion ? { duration: 0 } : part ? (activeScene?.game === "pose" ? { duration: 2.1, times: [0, .16, .26, .8, 1] } : { duration: 2.1, times: [0, .29, .53, .76, 1] }) : gathering ? { duration: .45, ease: "easeInOut" } : scattering ? { duration: .65 } : id === activeStack?.top && !activeStack.sneeze ? { duration: 3.4, times: [0, .16, .25, .8, 1] } : id === activeStack?.top || (id === activeStack?.base && activeStack.sneeze) ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: .25 }}
+                  transition={reducedMotion ? { duration: 0 } : part ? (activeScene?.game === "bird" ? { duration: 3.2, times: [0, .18, .33, .83, 1] } : activeScene?.game === "pose" ? { duration: 2.1, times: [0, .16, .26, .8, 1] } : { duration: 2.1, times: [0, .29, .53, .76, 1] }) : gathering ? { duration: .45, ease: "easeInOut" } : scattering ? { duration: .65 } : id === activeStack?.top && !activeStack.sneeze ? { duration: 3.4, times: [0, .16, .25, .8, 1] } : id === activeStack?.top || (id === activeStack?.base && activeStack.sneeze) ? { duration: 2.2, times: [0, .24, .39, .72, 1] } : { duration: .25 }}
                 >
                   <Creature posing={!!part && activeScene?.game === "pose"} jumping={!!scattering || (id === activeStack?.top && stackJumping)} onPet={gatherForPet} scenePart={part} found={scattering && id === activeHideout?.foundId} sneezing={id === activeStack?.base && activeStack.sneeze} cheering={cheering ? (atLimit ? "もちゃ？" : "もちゃっ！") : undefined} hidden={!!hiding && activeHideout?.phase === "hidden"} onReveal={scatter} id={id} rosterSize={ids.length} size={id === activeResize?.id ? activeResize.scale : undefined} autonomous={canChange && !part && !hiding && id !== activeStack?.base && id !== activeStack?.top} paused={landscape} cancelTouch={cancelTouch} />
                 </motion.div>
